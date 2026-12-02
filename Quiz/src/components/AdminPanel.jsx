@@ -1882,9 +1882,10 @@ export default function AdminPanel({
     }
   };
 
-  const handleQuestionsImport = async (e, defaultSubject = '') => {
+  const handleQuestionsImport = async (e, defaultSubject = '', strictSubjectFilter = null) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
+    try { e.target.value = ''; } catch {}
 
     const fallbackSub = typeof defaultSubject === 'string' && defaultSubject !== 'All'
       ? defaultSubject
@@ -1905,8 +1906,23 @@ export default function AdminPanel({
         fallbackSub,
         questionSetFilter !== 'All' && questionSetFilter !== '__untagged__' ? questionSetFilter : ''
       );
-      const parsed = Array.isArray(parseResult) ? parseResult : (parseResult?.questions || []);
+      const rawParsed = Array.isArray(parseResult) ? parseResult : (parseResult?.questions || []);
       const clientRejected = Array.isArray(parseResult?.rejected) ? parseResult.rejected : [];
+
+      let parsed = rawParsed;
+      let skippedOtherSubjects = 0;
+      if (strictSubjectFilter && strictSubjectFilter.name) {
+        const targetName = String(strictSubjectFilter.name || '').trim().toLowerCase();
+        const targetCode = String(strictSubjectFilter.code || '').trim().toLowerCase();
+        parsed = rawParsed
+          .filter((q) => {
+            const sub = String(q.subject || q.subjectName || '').trim().toLowerCase();
+            if (!sub) return false;
+            return sub === targetName || (targetCode && sub === targetCode);
+          })
+          .map((q) => ({ ...q, subject: strictSubjectFilter.name }));
+        skippedOtherSubjects = rawParsed.length - parsed.length;
+      }
 
       // Deduplicate against existing questions by normalized subject + statement
       const existingKeys = new Set(
@@ -1980,7 +1996,9 @@ export default function AdminPanel({
         }
       }
 
-      const summaryText = `Imported ${importedCount}, skipped ${skippedDuplicates} duplicates, rejected ${allRejected.length} rows` +
+      const summaryText = `Imported ${importedCount}, skipped ${skippedDuplicates} duplicates` +
+        (skippedOtherSubjects > 0 ? `, ignored ${skippedOtherSubjects} from other subjects` : '') +
+        `, rejected ${allRejected.length} rows` +
         (importedSubjects.length > 0 ? ` under [${importedSubjects.join(', ')}]` : '') +
         ` from "${file.name}".` +
         (encryptedDocRecord?.sha256Hash ? ` Encrypted SHA-256: ${encryptedDocRecord.sha256Hash.slice(0, 14)}...` : '');
@@ -4005,16 +4023,6 @@ export default function AdminPanel({
                           <div className="flex items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => handleDownloadQuestionsTemplate(s.name)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-heading font-bold text-emerald-600 dark:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 transition-all cursor-pointer"
-                              title={`Download Excel template for ${s.name}`}
-                            >
-                              <Download className="w-3 h-3" />
-                              <span>Template</span>
-                            </button>
-
-                            <button
-                              type="button"
                               onClick={() => handleDeleteSubject(idx, s)}
                               className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer"
                               title={`Delete ${s.name}`}
@@ -4105,7 +4113,7 @@ export default function AdminPanel({
                               <input
                                 type="file"
                                 accept=".xlsx,.xls,.csv"
-                                onChange={(e) => handleQuestionsImport(e, s.name)}
+                                onChange={(e) => handleQuestionsImport(e, s.name, { name: s.name, code: s.code })}
                                 className="hidden"
                               />
                             </label>
