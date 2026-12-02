@@ -3184,33 +3184,6 @@ export default function AdminPanel({
         {/* MAIN CONTENT WORKSPACE VIEWPORT */}
         <main className={`flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 flex flex-col space-y-6 ${isDark ? 'bg-[#070b14]' : 'bg-slate-50/70'}`}>
 
-          {/* Server storage is temporary: deletes / new questions will not stick */}
-          {storageStatus && storageStatus.changesPersist === false && (
-            <div className="p-4 rounded-2xl border-2 border-rose-500 bg-rose-500/10 text-rose-600 dark:text-rose-300 text-xs sm:text-sm shrink-0 space-y-1">
-              <div className="font-heading font-black text-sm">⚠ Changes are NOT being saved permanently</div>
-              <div>
-                The server has no cloud database connection (Supabase sync is off). Deleting or adding subjects,
-                questions, quizzes or students may look done, then come back or disappear on the next request.
-              </div>
-              {Array.isArray(storageStatus.missing) && storageStatus.missing.length > 0 && (
-                <div className="font-semibold">Missing on the server: {storageStatus.missing.join(', ')}</div>
-              )}
-              {storageStatus.serviceKeyIsPublicKey && (
-                <div className="font-semibold">
-                  SUPABASE_SERVICE_ROLE_KEY contains the PUBLIC (publishable / anon) key. Use the SECRET key instead
-                  (starts with "sb_secret_", or the legacy "service_role" key).
-                </div>
-              )}
-              {storageStatus.lastSyncError && (
-                <div className="font-semibold">Last cloud save error: {storageStatus.lastSyncError.message}</div>
-              )}
-              <div className="font-semibold">
-                Fix: in Vercel → Project → Settings → Environment Variables (Production), set SUPABASE_URL and
-                SUPABASE_SERVICE_ROLE_KEY (Supabase → Project Settings → API Keys → Secret key), then redeploy.
-              </div>
-            </div>
-          )}
-
           {/* Top Saved Changes / Approval Banner Notification */}
           {saveAlert && (
             <div className={`p-4 rounded-2xl border text-xs sm:text-sm flex items-center justify-between shadow-xl animate-fadeIn shrink-0 ${

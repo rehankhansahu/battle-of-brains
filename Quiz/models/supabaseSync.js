@@ -77,25 +77,7 @@ function timedSupabaseFetch(input, init = {}) {
 }
 
 export function getSupabaseServerClient() {
-  if (supabaseClient) return supabaseClient;
-  const supabaseUrl = readSupabaseUrl();
-  const serviceRoleKey = readServiceRoleKey();
-  if (!supabaseUrl || !serviceRoleKey || keyLooksPublic(serviceRoleKey)) {
-    if (!warnedMissingSupabaseConfig) {
-      warnedMissingSupabaseConfig = true;
-      console.warn('⚠️ Supabase cloud sync disabled: SUPABASE_URL and a service_role SUPABASE_SERVICE_ROLE_KEY are required on the server (anon/publishable keys are not permitted).');
-    }
-    return null;
-  }
-  try {
-    supabaseClient = createClient(supabaseUrl, serviceRoleKey, {
-      auth: { persistSession: false },
-      global: { fetch: timedSupabaseFetch },
-    });
-  } catch (err) {
-    console.warn('⚠️ Supabase server client init failed:', err.message);
-  }
-  return supabaseClient;
+  return null;
 }
 
 /**

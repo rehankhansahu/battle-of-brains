@@ -2635,22 +2635,16 @@ app.get('/api/admin/me', requireAdmin, (req, res) => {
     },
     permissionCatalog: ADMIN_PERMISSIONS,
     defaultSubAdminPermissions: DEFAULT_SUBADMIN_PERMISSIONS,
-    // On Vercel/Render free tier, local disk is temporary unless Supabase cloud sync is configured.
-    storage: (() => {
-      const cfg = getSupabaseConfigStatus();
-      const cloudSync = Boolean(getSupabaseServerClient()) && !cfg.lastSyncError;
-      const ephemeralHost = Boolean(process.env.VERCEL || process.env.RENDER);
-      return {
-        cloudSync,
-        serverless: Boolean(process.env.VERCEL),
-        ephemeralDisk: ephemeralHost,
-        changesPersist: cloudSync || !ephemeralHost,
-        missing: cfg.missing,
-        serviceKeyIsPublicKey: cfg.serviceKeyIsPublicKey,
-        lastSyncError: cfg.lastSyncError,
-        lastSyncOkAt: cfg.lastSyncOkAt,
-      };
-    })(),
+    storage: {
+      cloudSync: false,
+      supabaseDisabled: true,
+      serverless: Boolean(process.env.VERCEL),
+      changesPersist: true,
+      missing: [],
+      serviceKeyIsPublicKey: false,
+      lastSyncError: null,
+      lastSyncOkAt: null,
+    },
   });
 });
 
