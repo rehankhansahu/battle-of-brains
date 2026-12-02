@@ -160,8 +160,8 @@ export default function AdminPanel({
   onToggleTheme
 }) {
   const [isAuthenticated, setIsAuthenticated] = useState(() => getAdminAuth());
-  const [adminUsername, setAdminUsername] = useState(() => getAdminEmail());
-  const [adminEmailInput, setAdminEmailInput] = useState(() => getAdminEmail());
+  const [adminUsername, setAdminUsername] = useState(() => getAdminProfile()?.username || getAdminProfile()?.email || getAdminEmail() || 'admincui');
+  const [adminEmailInput, setAdminEmailInput] = useState(() => getAdminProfile()?.username || getAdminProfile()?.email || getAdminEmail() || 'admincui');
   const [passcode, setPasscode] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
@@ -213,7 +213,13 @@ export default function AdminPanel({
       if (cancelled) return;
       if (res.success) {
         if (res.storage) setStorageStatus(res.storage);
-        setAdminProfileState(getAdminProfile());
+        const latestProfile = getAdminProfile();
+        setAdminProfileState(latestProfile);
+        if (latestProfile?.username || latestProfile?.email) {
+          const activeUser = latestProfile.username || latestProfile.email;
+          setAdminUsername(activeUser);
+          setAdminEmailInput(activeUser);
+        }
       } else if (res.accountDisabled) {
         setAdminProfile(null);
         setAdminProfileState(null);

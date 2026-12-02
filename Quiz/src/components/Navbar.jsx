@@ -116,7 +116,7 @@ export default function Navbar({
           </div>
 
           {/* Right Actions: Admin Portal, Register & Theme Toggle */}
-          <div className="hidden sm:flex items-center gap-2.5 shrink-0">
+          <div className="hidden lg:flex items-center gap-2.5 shrink-0">
             {onOpenAdmin && (
               <button
                 type="button"

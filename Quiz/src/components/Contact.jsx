@@ -67,7 +67,7 @@ export default function Contact() {
                 <span className="text-[11px] font-heading font-semibold text-slate-400 uppercase tracking-wider block">
                   Email Address
                 </span>
-                <span className="text-white font-mono text-sm break-all block mt-0.5">
+                <span className="text-white font-mono text-xs sm:text-sm break-words block mt-0.5">
                   quiz.secretariat@university.edu.pk
                 </span>
                 <span className="text-[11px] text-slate-500 block mt-1">

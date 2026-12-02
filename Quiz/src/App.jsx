@@ -371,17 +371,6 @@ export default function App() {
         />
       </ErrorBoundary>
 
-      {/* Floating Admin Portal Button (Bottom-Right) */}
-      <div className="fixed bottom-5 right-5 z-40 flex flex-col gap-2.5 items-end">
-        <button
-          onClick={handleOpenAdmin}
-          className="bg-[#2563eb] hover:bg-[#1d4ed8] active:bg-[#1e40af] text-white px-4 py-3 rounded-full shadow-2xl border border-blue-400/40 flex items-center gap-2 text-xs font-heading font-bold hover:scale-105 active:scale-95 transition-all cursor-pointer"
-          title="Admin Portal"
-        >
-          <span>Admin Portal</span>
-        </button>
-      </div>
-
     </div>
   );
 }
