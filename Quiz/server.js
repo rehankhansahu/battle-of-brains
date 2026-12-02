@@ -49,7 +49,9 @@ import {
   loadAttemptRowById,
   loadAttemptRowsForStudent,
   toAttemptRowData,
-} from './models/supabaseSync.js';
+  initNeonPostgresSeed,
+  getPostgresPool,
+} from './models/postgresSync.js';
 import {
   generateAIPracticeQuestion,
   getNextPracticeQuestionForStudent,
@@ -2544,7 +2546,12 @@ function requireParticipant(req, res, next) {
 
 // Health Check
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', serverTime: new Date().toISOString(), service: 'Battle of Brains Central Engine' });
+  res.json({
+    status: 'ok',
+    serverTime: new Date().toISOString(),
+    service: 'Battle of Brains Central Engine',
+    database: getPostgresPool() ? 'neon_postgres' : 'local_json',
+  });
 });
 
 // Shared Single Administrator Authenticator
@@ -2636,8 +2643,8 @@ app.get('/api/admin/me', requireAdmin, (req, res) => {
     permissionCatalog: ADMIN_PERMISSIONS,
     defaultSubAdminPermissions: DEFAULT_SUBADMIN_PERMISSIONS,
     storage: {
-      cloudSync: false,
-      supabaseDisabled: true,
+      database: getPostgresPool() ? 'neon_postgres' : 'local_json',
+      cloudSync: Boolean(getPostgresPool()),
       serverless: Boolean(process.env.VERCEL),
       changesPersist: true,
       missing: [],
@@ -11851,6 +11858,11 @@ if (process.env.NODE_ENV !== 'production' || !process.env.VERCEL) {
     console.log(`📡 Local:   http://localhost:${PORT}`);
     console.log(`🌐 Network: http://0.0.0.0:${PORT}`);
     console.log(`🛡️  RBAC & Server Scoring: ACTIVE`);
+    if (getPostgresPool()) {
+      initNeonPostgresSeed(readDB())
+        .then(() => refreshFromSupabase({ force: true }))
+        .catch(() => {});
+    }
   });
 }
 
