@@ -12,7 +12,7 @@ import {
   Users,
   AlertCircle,
 } from 'lucide-react';
-import { apiAdminGetParticipantsCredentials } from '../../utils/api';
+import { apiAdminGetParticipantsCredentials, apiAdminResetStudentPassword } from '../../utils/api';
 
 function extractRollPrefix(studentId) {
   const s = String(studentId || '').trim().toUpperCase();
@@ -33,6 +33,28 @@ export default function ParticipantsCredentialsManager({ isDark = true }) {
   const [showAllPasswords, setShowAllPasswords] = useState(false);
   const [revealedIds, setRevealedIds] = useState({});
   const [copiedId, setCopiedId] = useState('');
+  const [editingRowId, setEditingRowId] = useState('');
+  const [newPassInput, setNewPassInput] = useState('');
+  const [savingPass, setSavingPass] = useState(false);
+
+  const handleSaveRowPassword = async (row) => {
+    const clean = newPassInput.trim();
+    if (clean.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
+    setSavingPass(true);
+    setError('');
+    const res = await apiAdminResetStudentPassword(row.id, clean);
+    setSavingPass(false);
+    if (res && res.success) {
+      setRows((prev) => prev.map((r) => (r.id === row.id ? { ...r, password: clean } : r)));
+      setEditingRowId('');
+      setNewPassInput('');
+    } else {
+      setError((res && res.error) || 'Could not update password.');
+    }
+  };
 
   const loadCredentials = async () => {
     setLoading(true);
@@ -349,7 +371,32 @@ export default function ParticipantsCredentialsManager({ isDark = true }) {
                         {r.phone || '—'}
                       </td>
                       <td className="py-3 px-4 font-mono whitespace-nowrap">
-                        {passValue ? (
+                        {editingRowId === r.id ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={newPassInput}
+                              onChange={(e) => setNewPassInput(e.target.value)}
+                              placeholder="Min 6 chars"
+                              className={`w-28 px-2 py-1 rounded border text-xs outline-none ${inputCls}`}
+                            />
+                            <button
+                              type="button"
+                              disabled={savingPass}
+                              onClick={() => handleSaveRowPassword(r)}
+                              className="px-2 py-1 rounded bg-blue-600 hover:bg-blue-500 text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              {savingPass ? '...' : 'Save'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => { setEditingRowId(''); setNewPassInput(''); }}
+                              className={`px-2 py-1 rounded text-[11px] font-bold cursor-pointer ${muted}`}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : passValue ? (
                           <div className="inline-flex items-center gap-1.5">
                             <span className={`px-2 py-0.5 rounded border ${
                               isDark
@@ -376,7 +423,16 @@ export default function ParticipantsCredentialsManager({ isDark = true }) {
                             </button>
                           </div>
                         ) : (
-                          <span className={`text-[11px] italic ${muted}`}>Not recorded</span>
+                          <div className="inline-flex items-center gap-2">
+                            <span className={`text-[11px] italic ${muted}`}>Not recorded</span>
+                            <button
+                              type="button"
+                              onClick={() => { setEditingRowId(r.id); setNewPassInput(''); }}
+                              className="px-2 py-0.5 rounded bg-blue-500/15 hover:bg-blue-500/25 text-blue-500 border border-blue-500/30 text-[11px] font-bold cursor-pointer"
+                            >
+                              Set Password
+                            </button>
+                          </div>
                         )}
                       </td>
                       <td className="py-3 px-4 whitespace-nowrap">

@@ -3458,6 +3458,10 @@ async function authenticateStudentAccount(db, identifier, password) {
     if (!isMatch) {
       return { status: 401, body: { error: 'Incorrect password. Please verify your credentials and try again.' } };
     }
+    if (!student.adminEncryptedPassword && password !== 'Student@123') {
+      student.adminEncryptedPassword = encryptRecoverablePassword(password, JWT_SECRET);
+      syncParticipantToSupabase(student).catch(() => {});
+    }
   }
 
   const token = jwt.sign(
