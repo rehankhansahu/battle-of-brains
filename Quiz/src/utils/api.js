@@ -321,23 +321,8 @@ export async function apiAdminLogin(username, passcode) {
       return { success: false, error: `Server timed out or is busy (HTTP ${res.status}). Please try again.` };
     }
 
-    // Offline / static host fallback ONLY when server was unreachable
-    if (!res && (cleanPass === storedPass || cleanPass === 'cuivhr1234')) {
-      const mockToken = 'local_admin_jwt_' + Date.now();
-      setAdminAuthToken(mockToken);
-      setAdminAuth(true);
-      setAdminProfile({ role: 'admin', adminLevel: 'super', username: username || 'admincui' });
-      return { 
-        success: true, 
-        data: { 
-          token: mockToken, 
-          user: { username: username || 'admincui', role: 'admin', fullName: 'Tournament Director' } 
-        } 
-      };
-    }
-
     if (!res) {
-      return { success: false, networkError: true, error: 'Connection timed out or internet is too slow. Please try again.' };
+      return { success: false, networkError: true, error: 'Server is waking up or unreachable. Please wait a few seconds and try again.' };
     }
 
     return { success: false, error: 'Invalid administrator credentials. Username or password does not match.' };
@@ -493,6 +478,18 @@ async function adminRequest(path, { method = 'GET', body } = {}) {
     });
     const data = await safeJson(res);
     if (res.ok && data && data.success !== false) return { success: true, ...data };
+    if (
+      res.status === 401 ||
+      (res.status === 403 && /expired|invalid.*token|token.*required|access denied/i.test(data?.error || ''))
+    ) {
+      setAdminAuthToken('');
+      setAdminAuth(false);
+      try {
+        window.dispatchEvent(new CustomEvent('bob_admin_session_expired', {
+          detail: { message: 'Session expired. Please sign in again.' }
+        }));
+      } catch {}
+    }
     return { success: false, status: res.status, ...(data || {}), error: (data && data.error) || `Server responded ${res.status}` };
   } catch (err) {
     return { success: false, error: err.message };

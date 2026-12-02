@@ -944,7 +944,8 @@ export default function AdminPanel({
       } catch {
         setQuestions([]);
       }
-      setIsAuthenticated(getAdminAuth());
+      const rawTok = (() => { try { return localStorage.getItem('bob_admin_jwt_token') || ''; } catch { return ''; } })();
+      setIsAuthenticated(getAdminAuth() && Boolean(rawTok) && !rawTok.startsWith('local_admin_jwt_'));
       // Central server sync for real-time candidate data
       apiGetParticipants().then((serverList) => {
         if (serverList && Array.isArray(serverList)) {
@@ -1005,14 +1006,32 @@ export default function AdminPanel({
 
   // Manage body class for admin isolation & sync auth state when opened via unified login
   useEffect(() => {
+    const handleSessionExpired = (e) => {
+      setAdminAuthToken('');
+      setAdminAuth(false);
+      setIsAuthenticated(false);
+      setAuthError(e?.detail?.message || 'Session expired. Please sign in again.');
+    };
+    window.addEventListener('bob_admin_session_expired', handleSessionExpired);
     if (isOpen) {
       document.body.classList.add('admin-mode');
-      setIsAuthenticated(getAdminAuth());
+      const hasValidSession = getAdminAuth() && !String(localStorage.getItem('bob_admin_jwt_token') || '').startsWith('local_admin_jwt_') && Boolean(localStorage.getItem('bob_admin_jwt_token'));
+      setIsAuthenticated(hasValidSession);
       setAdminProfileState(getAdminProfile());
+      if (hasValidSession) {
+        apiGetAdminMe().then((meRes) => {
+          if (meRes && !meRes.success && (meRes.status === 401 || meRes.status === 403)) {
+            handleSessionExpired({ detail: { message: 'Session expired. Please sign in again.' } });
+          } else if (meRes && meRes.success && meRes.user) {
+            setAdminProfileState(meRes.user);
+          }
+        }).catch(() => {});
+      }
     } else {
       document.body.classList.remove('admin-mode');
     }
     return () => {
+      window.removeEventListener('bob_admin_session_expired', handleSessionExpired);
       document.body.classList.remove('admin-mode');
     };
   }, [isOpen]);
