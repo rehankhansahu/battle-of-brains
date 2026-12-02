@@ -706,8 +706,7 @@ export default function QuizzesManager({ isDark = true }) {
           <span>Quizzes</span>
         </h1>
         <p className={`text-xs sm:text-sm mt-1 ${muted}`}>
-          Create bank-based or just-in-time import quizzes and assign each one to all students, a batch, or specific students. Assigned students
-          can take a quiz once while it is live, and need your approval (Retake Permissions tab) to retake it or take one they missed.
+          Create quizzes from your Question Bank and assign each one to all students or a batch. Assigned students can take a quiz once while it is live.
         </p>
         <div className="flex flex-wrap gap-2 mt-3 text-[11px] font-bold">
           <span className={`px-2.5 py-1 rounded-full border ${STATE_STYLES.LIVE}`}>{counts.LIVE} Live</span>
@@ -735,26 +734,9 @@ export default function QuizzesManager({ isDark = true }) {
             <PlusCircle className="w-4 h-4 text-blue-500" />
             <span>Create New Quiz</span>
           </h2>
-          <div className={`inline-flex p-1 rounded-xl border text-xs font-bold ${isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-200'}`}>
-            <button
-              type="button"
-              onClick={() => setForm((f) => ({ ...f, questionSource: 'bank' }))}
-              className={`px-3 py-1 rounded-lg cursor-pointer transition-colors ${
-                form.questionSource === 'bank' ? 'bg-blue-600 text-white' : muted
-              }`}
-            >
-              From Question Bank
-            </button>
-            <button
-              type="button"
-              onClick={() => setForm((f) => ({ ...f, questionSource: 'import' }))}
-              className={`px-3 py-1 rounded-lg cursor-pointer transition-colors ${
-                form.questionSource === 'import' ? 'bg-purple-600 text-white' : muted
-              }`}
-            >
-              Just-in-time Import (at start)
-            </button>
-          </div>
+          <span className="px-3 py-1 rounded-xl bg-blue-600 text-white text-xs font-bold">
+            From Question Bank
+          </span>
         </div>
         {form.questionSource === 'import' && (
           <div className={`p-3 rounded-xl border text-xs ${isDark ? 'bg-purple-950/20 border-purple-500/30 text-purple-200' : 'bg-purple-50 border-purple-200 text-purple-900'}`}>
