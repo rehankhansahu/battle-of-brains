@@ -203,7 +203,7 @@ function AudiencePicker({
 }
 
 const TIMER_PRESETS = [10, 15, 20, 25, 30];
-const QUIZ_DURATION_PRESETS = [10, 15, 20, 30, 45, 60];
+const QUIZ_DURATION_PRESETS = [5, 10, 15, 20, 30, 45, 60];
 
 /** Preset + custom timer selector (seconds per question or total quiz minutes). */
 function TimerPicker({
@@ -801,7 +801,7 @@ export default function QuizzesManager({ isDark = true }) {
               <option value="Advance">Advance / Hard Only</option>
             </select>
           </label>
-          <label className="space-y-1">
+          <label className="sm:col-span-2 space-y-1">
             <span className={`text-[11px] font-bold uppercase ${muted}`}>Subject Scope</span>
             <select
               value={form.subject}
@@ -815,7 +815,7 @@ export default function QuizzesManager({ isDark = true }) {
             </select>
           </label>
           {form.questionSource === 'import' ? (
-            <label className="space-y-1">
+            <label className="sm:col-span-2 space-y-1">
               <span className={`text-[11px] font-bold uppercase ${muted}`}>Topics (comma separated)</span>
               <input
                 type="text"
@@ -826,7 +826,7 @@ export default function QuizzesManager({ isDark = true }) {
               />
             </label>
           ) : (
-            <label className="space-y-1">
+            <label className="sm:col-span-2 space-y-1">
               <span className={`text-[11px] font-bold uppercase ${muted}`}>Set / Topic / Date</span>
               <select
                 value={form.questionSet}
@@ -863,7 +863,6 @@ export default function QuizzesManager({ isDark = true }) {
               longUnit="min"
               min={1}
               max={600}
-              allowAuto
               ariaLabel="Custom total quiz time in minutes"
             />
           </div>
