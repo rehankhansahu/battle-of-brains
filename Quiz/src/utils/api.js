@@ -2184,6 +2184,8 @@ export const apiRequestQuizRetake = (quizId, reason) =>
 // MULTI-QUIZ: ADMIN
 // ==========================================
 export const apiAdminListQuizzes = () => adminRequest('/admin/quizzes');
+export const apiAdminSetStudentReadOnly = (enabled) =>
+  adminRequest('/admin/student-readonly', { method: 'POST', body: { enabled: Boolean(enabled) } });
 export const apiAdminGetQuizHistory = () => adminRequest('/admin/quiz-history');
 export const apiAdminImportHistoryToBank = (id) =>
   adminRequest(`/admin/quiz-history/${encodeURIComponent(id)}/import-to-bank`, { method: 'POST', body: {} });

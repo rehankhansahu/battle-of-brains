@@ -2686,6 +2686,15 @@ function getRegistrationCapacity(db) {
 }
 
 function checkRegistrationCapacityOrReject(db, res) {
+  if (Boolean(db?.details?.studentReadOnlyMode) || (db?.quizzes || []).some((q) => getQuizState(q) === 'LIVE')) {
+    res.status(423).json({
+      error: db?.details?.studentReadOnlyMode
+        ? 'Student Read-Only Mode is active. New registrations are paused by the administrator.'
+        : 'A live quiz is currently in progress. Website is in read-only mode until the quiz ends.',
+      readOnlyMode: true,
+    });
+    return false;
+  }
   const cap = getRegistrationCapacity(db);
   if (!cap.registrationOpen) {
     res.status(403).json({
@@ -3283,9 +3292,11 @@ app.post('/api/auth/register-individual', async (req, res) => {
 
 async function registerIndividualHandler(req, res) {
   const liveDb = readDB();
-  if ((liveDb.quizzes || []).some((q) => getQuizState(q) === 'LIVE')) {
+  if (Boolean(liveDb?.details?.studentReadOnlyMode) || (liveDb.quizzes || []).some((q) => getQuizState(q) === 'LIVE')) {
     return res.status(423).json({
-      error: 'A live quiz is currently in progress. Website is in read-only mode until the quiz ends.',
+      error: liveDb?.details?.studentReadOnlyMode
+        ? 'Student Read-Only Mode is active. New registrations are paused by the administrator.'
+        : 'A live quiz is currently in progress. Website is in read-only mode until the quiz ends.',
       readOnlyMode: true,
     });
   }
@@ -4211,6 +4222,7 @@ app.get('/api/competition', (req, res) => {
 
   const cap = getRegistrationCapacity(db);
   const liveQuizzes = (db.quizzes || []).filter((q) => getQuizState(q) === 'LIVE');
+  const studentReadOnlyMode = Boolean(db?.details?.studentReadOnlyMode);
   res.json({
     details: {
       ...DEFAULT_DETAILS,
@@ -4218,15 +4230,34 @@ app.get('/api/competition', (req, res) => {
       maxParticipants: cap.maxParticipants,
       registrationOpen: cap.registrationOpen,
       autoApproveRegistrations: isAutoApproveEnabled(db),
+      studentReadOnlyMode,
     },
     hasLiveQuiz: liveQuizzes.length > 0,
     liveQuizTitle: liveQuizzes[0]?.title || '',
+    studentReadOnlyMode,
+    isReadOnly: studentReadOnlyMode || liveQuizzes.length > 0,
     registrationCapacity: cap,
     subjects: visibleSubjects,
     rounds: db.rounds || DEFAULT_ROUNDS,
     rules: db.rules || DEFAULT_RULES,
     studentMenuVisibility: normalizeStudentMenuVisibility(db.studentMenuVisibility),
   });
+});
+
+// Admin: Toggle Student Read-Only Mode ON / OFF (pauses new student registrations)
+app.post('/api/admin/student-readonly', requireAdmin, async (req, res) => {
+  const db = readDB();
+  const enabled = Boolean(req.body && req.body.enabled);
+  db.details = {
+    ...(db.details || DEFAULT_DETAILS),
+    studentReadOnlyMode: enabled,
+  };
+  await Promise.all([
+    syncDbToSupabase(db).catch(() => {}),
+    persistDB(db).catch(() => {}),
+  ]);
+  addAuditLog(req.user?.username || 'ADMIN', enabled ? 'STUDENT_READONLY_ON' : 'STUDENT_READONLY_OFF', 'settings', 'studentReadOnlyMode', { enabled });
+  res.json({ success: true, studentReadOnlyMode: enabled });
 });
 
 // Admin: Read & Update Student Portal Menu Visibility (updates allowed ONLY for Super Admin)

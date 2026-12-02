@@ -42,7 +42,7 @@ import {
   setStudentAuthToken 
 } from '../utils/api';
 
-export default function Registration({ onParticipantRegistered, onOpenStudentPortal, isReadOnly = false, liveQuizTitle = '' }) {
+export default function Registration({ onParticipantRegistered, onOpenStudentPortal, isReadOnly = false, isManualReadOnly = false, liveQuizTitle = '' }) {
   // Top-level Registration Mode: 'individual' or 'team'
   const [mainMode, setMainMode] = useState('individual'); // 'individual' | 'team'
   
@@ -771,10 +771,12 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
         {isReadOnly && (
           <div className="mb-8 p-6 rounded-3xl bg-amber-950/70 border-2 border-amber-500/50 text-center space-y-2 shadow-2xl">
             <h3 className="text-lg sm:text-xl font-heading font-black text-amber-200">
-              Live Quiz in Progress — Read-Only Mode
+              {isManualReadOnly && !liveQuizTitle ? 'Student Read-Only Mode Active' : 'Live Quiz in Progress — Read-Only Mode'}
             </h3>
             <p className="text-xs sm:text-sm text-amber-200/90 max-w-xl mx-auto">
-              {liveQuizTitle ? `"${liveQuizTitle}" is currently live.` : 'A quiz is currently live.'} New registrations are paused until the quiz ends. Already registered students can log in to Student Portal to take the quiz.
+              {isManualReadOnly && !liveQuizTitle
+                ? 'The administrator has enabled Read-Only Mode. New student registrations are paused. Already registered students can log in to Student Portal.'
+                : `${liveQuizTitle ? `"${liveQuizTitle}" is currently live.` : 'A quiz is currently live.'} New registrations are paused until the quiz ends. Already registered students can log in to Student Portal to take the quiz.`}
             </p>
           </div>
         )}

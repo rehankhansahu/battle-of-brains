@@ -90,7 +90,7 @@ export default function App() {
   const [rounds, setRounds] = useState(() => getStoredRounds());
   const [rules, setRules] = useState(() => getStoredRules());
   const [participants, setParticipants] = useState(() => getStoredParticipants());
-  const [liveQuizLock, setLiveQuizLock] = useState({ active: false, title: '' });
+  const [liveQuizLock, setLiveQuizLock] = useState({ active: false, manual: false, title: '' });
 
   // Synchronize with Central Server Database (Multi-user real-time support)
   useEffect(() => {
@@ -110,8 +110,11 @@ export default function App() {
           if (compData.subjects) setSubjects(compData.subjects);
           if (compData.rounds) setRounds(compData.rounds);
           if (compData.rules) setRules(compData.rules);
+          const isManual = Boolean(compData.studentReadOnlyMode || compData.details?.studentReadOnlyMode);
+          const hasLive = Boolean(compData.hasLiveQuiz);
           setLiveQuizLock({
-            active: Boolean(compData.hasLiveQuiz),
+            active: Boolean(compData.isReadOnly || isManual || hasLive),
+            manual: isManual,
             title: compData.liveQuizTitle || '',
           });
         }
@@ -300,7 +303,9 @@ export default function App() {
         {liveQuizLock.active && !isStudentPortalOpen && !isAdminOpen && (
           <div className="bg-amber-500/15 border-b border-amber-500/40 px-4 py-2.5 text-center text-xs sm:text-sm font-heading font-bold text-amber-400">
             <span>
-              Live Quiz in Progress{liveQuizLock.title ? ` (${liveQuizLock.title})` : ''} — Website is in Read-Only Mode until the quiz ends. Students can open Student Portal to take the quiz.
+              {liveQuizLock.manual && !liveQuizLock.title
+                ? 'Student Read-Only Mode is ON — New registrations are currently paused by the administrator. Registered students can still open Student Portal.'
+                : `Live Quiz in Progress${liveQuizLock.title ? ` (${liveQuizLock.title})` : ''} — Website is in Read-Only Mode until the quiz ends. Students can open Student Portal to take the quiz.`}
             </span>
           </div>
         )}
@@ -332,6 +337,7 @@ export default function App() {
           onParticipantRegistered={handleParticipantRegistered}
           onOpenStudentPortal={handleOpenStudentPortal}
           isReadOnly={liveQuizLock.active}
+          isManualReadOnly={liveQuizLock.manual}
           liveQuizTitle={liveQuizLock.title}
         />
 

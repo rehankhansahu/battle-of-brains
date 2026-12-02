@@ -137,6 +137,7 @@ import {
   apiAdminSaveStudentMenus,
   apiAdminListQuizzes,
   apiAdminListRetakeRequests,
+  apiAdminSetStudentReadOnly,
 } from '../utils/api';
 import { playAntiCheatBuzzer, playDisqualificationSiren } from '../utils/soundEffects';
 import RegistrationManager from './admin/RegistrationManager';
@@ -757,6 +758,8 @@ export default function AdminPanel({
   const [dashboardQuizzes, setDashboardQuizzes] = useState([]);
   const [pendingRetakeRequests, setPendingRetakeRequests] = useState([]);
   const [showDashboardIncidentLog, setShowDashboardIncidentLog] = useState(false);
+  const [studentReadOnly, setStudentReadOnly] = useState(false);
+  const [togglingReadOnly, setTogglingReadOnly] = useState(false);
 
   // Keep dashboard quizzes & pending retake requests fresh
   useEffect(() => {
@@ -969,9 +972,12 @@ export default function AdminPanel({
 
       // Central server sync for Competition Subjects & Settings
       apiGetCompetition().then((comp) => {
-        if (comp && !comp.fromCache && Array.isArray(comp.subjects)) {
-          setSubjects(comp.subjects);
-          saveStoredSubjects(comp.subjects);
+        if (comp && !comp.fromCache) {
+          setStudentReadOnly(Boolean(comp.studentReadOnlyMode || comp.details?.studentReadOnlyMode));
+          if (Array.isArray(comp.subjects)) {
+            setSubjects(comp.subjects);
+            saveStoredSubjects(comp.subjects);
+          }
         }
       }).catch(() => {});
     }
@@ -986,6 +992,9 @@ export default function AdminPanel({
   useEffect(() => {
     if (competitionData && competitionData.details) {
       setDetails(competitionData.details);
+      if (competitionData.details.studentReadOnlyMode !== undefined) {
+        setStudentReadOnly(Boolean(competitionData.details.studentReadOnlyMode));
+      }
     }
   }, [competitionData?.details]);
 
@@ -2863,6 +2872,37 @@ export default function AdminPanel({
               </span>
             </button>
           )}
+
+          {/* Student Read-Only Mode ON / OFF Toggle (Pauses new student registrations) */}
+          <button
+            type="button"
+            disabled={togglingReadOnly}
+            onClick={async () => {
+              setTogglingReadOnly(true);
+              const nextVal = !studentReadOnly;
+              const res = await apiAdminSetStudentReadOnly(nextVal);
+              setTogglingReadOnly(false);
+              if (res && res.success) {
+                setStudentReadOnly(Boolean(res.studentReadOnlyMode));
+                if (typeof onDataUpdated === 'function') {
+                  try { onDataUpdated(); } catch {}
+                }
+              }
+            }}
+            title={studentReadOnly
+              ? 'Read-Only Mode is ON: students cannot register. Click to turn OFF.'
+              : 'Read-Only Mode is OFF: students can register. Click to turn ON.'}
+            className={`h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl border text-[11px] font-bold flex items-center gap-1.5 cursor-pointer transition-all disabled:opacity-50 ${
+              studentReadOnly
+                ? 'bg-amber-500 text-white border-amber-500 shadow-sm shadow-amber-500/30 hover:bg-amber-600'
+                : isDark
+                  ? 'bg-slate-800/80 border-slate-700 text-slate-200 hover:bg-slate-700'
+                  : 'bg-slate-100 border-slate-300 text-slate-700 hover:bg-slate-200'
+            }`}
+          >
+            {studentReadOnly ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+            <span>Read-Only: {studentReadOnly ? 'ON' : 'OFF'}</span>
+          </button>
 
           {/* Registration Approval Notifications Bell (Only triggered on student registration) */}
           {canViewRegistrations && (
