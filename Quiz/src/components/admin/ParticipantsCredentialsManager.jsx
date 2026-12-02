@@ -319,7 +319,7 @@ export default function ParticipantsCredentialsManager({ isDark = true }) {
                       className={isDark ? 'hover:bg-slate-800/40' : 'hover:bg-slate-50'}
                     >
                       <td className={`py-3 px-4 font-mono ${muted}`}>{idx + 1}</td>
-                      <td className="py-3 px-4 font-mono font-bold text-blue-400 whitespace-nowrap">
+                      <td className={`py-3 px-4 font-mono font-bold whitespace-nowrap ${isDark ? 'text-blue-400' : 'text-blue-600'}`}>
                         {r.studentId || '—'}
                       </td>
                       <td className="py-3 px-4 font-semibold whitespace-nowrap">
@@ -351,7 +351,11 @@ export default function ParticipantsCredentialsManager({ isDark = true }) {
                       <td className="py-3 px-4 font-mono whitespace-nowrap">
                         {passValue ? (
                           <div className="inline-flex items-center gap-1.5">
-                            <span className="px-2 py-0.5 rounded bg-slate-800/70 text-emerald-300 border border-slate-700">
+                            <span className={`px-2 py-0.5 rounded border ${
+                              isDark
+                                ? 'bg-slate-800/70 text-emerald-300 border-slate-700'
+                                : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            }`}>
                               {isShown ? passValue : '••••••••'}
                             </span>
                             <button
@@ -379,8 +383,8 @@ export default function ParticipantsCredentialsManager({ isDark = true }) {
                         <span
                           className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
                             String(r.registrationStatus).toLowerCase() === 'approved' || String(r.registrationStatus).toLowerCase() === 'verified'
-                              ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                              : 'bg-amber-500/15 text-amber-400 border-amber-500/30'
+                              ? (isDark ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' : 'bg-emerald-50 text-emerald-700 border-emerald-200')
+                              : (isDark ? 'bg-amber-500/15 text-amber-400 border-amber-500/30' : 'bg-amber-50 text-amber-700 border-amber-200')
                           }`}
                         >
                           {r.registrationStatus || 'Approved'}

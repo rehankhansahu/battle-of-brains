@@ -1094,12 +1094,12 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
                           <td className="p-3.5">
                             <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
                               status === 'Approved'
-                                ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
+                                ? (isDark ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' : 'bg-emerald-50 text-emerald-700 border-emerald-200')
                                 : status === 'Pending'
-                                  ? 'bg-amber-500/15 text-amber-400 border-amber-500/30'
+                                  ? (isDark ? 'bg-amber-500/15 text-amber-400 border-amber-500/30' : 'bg-amber-50 text-amber-700 border-amber-200')
                                   : status === 'Correction_Requested'
-                                    ? 'bg-purple-500/15 text-purple-400 border-purple-500/30'
-                                    : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
+                                    ? (isDark ? 'bg-purple-500/15 text-purple-400 border-purple-500/30' : 'bg-purple-50 text-purple-700 border-purple-200')
+                                    : (isDark ? 'bg-rose-500/15 text-rose-400 border-rose-500/30' : 'bg-rose-50 text-rose-700 border-rose-200')
                             }`}>
                               {status === 'Approved' && <CheckCircle2 className="w-3 h-3" />}
                               {status === 'Pending' && <Clock className="w-3 h-3" />}
@@ -1107,7 +1107,7 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
                               <span>{status}</span>
                             </span>
                             {student.adminNotes && (
-                              <div className="text-[10px] text-slate-400 italic mt-0.5 truncate max-w-[120px]">
+                              <div className={`text-[10px] italic mt-0.5 truncate max-w-[120px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                                 {student.adminNotes}
                               </div>
                             )}
@@ -1115,23 +1115,23 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
                           <td className="p-3.5 text-right space-x-1.5 whitespace-nowrap">
                             <button
                               onClick={() => setViewStudent(student)}
-                              className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white transition-colors cursor-pointer"
+                              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                                isDark
+                                  ? 'bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white'
+                                  : 'bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900'
+                              }`}
                               title="View Full Profile"
                             >
                               <Eye className="w-3.5 h-3.5" />
                             </button>
 
                             {canManageStudents && (<button
-                              onClick={() => openResetPasswordModal(student)}
-                              className="p-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-500 transition-colors cursor-pointer"
-                              title="Reset Student Password (No old password required)"
-                            >
-                              <KeyRound className="w-3.5 h-3.5" />
-                            </button>)}
-
-                            {canManageStudents && (<button
                               onClick={() => setEditStudent(student)}
-                              className="p-1.5 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 transition-colors cursor-pointer"
+                              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                                isDark
+                                  ? 'bg-blue-500/10 hover:bg-blue-500/20 text-blue-400'
+                                  : 'bg-blue-50 hover:bg-blue-100 text-blue-600'
+                              }`}
                               title="Edit Student Info"
                             >
                               <Pencil className="w-3.5 h-3.5" />
@@ -1139,7 +1139,11 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
 
                             {canManageStudents && (<button
                               onClick={() => handleDeleteStudent(student)}
-                              className="p-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 transition-colors cursor-pointer"
+                              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                                isDark
+                                  ? 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-400'
+                                  : 'bg-rose-50 hover:bg-rose-100 text-rose-600'
+                              }`}
                               title="Delete Student"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -1151,7 +1155,9 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
                                 className={`px-3 py-1 rounded-lg text-xs font-heading font-black transition-all cursor-pointer ${
                                   status === 'Pending'
                                     ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-600/30 ring-2 ring-emerald-400/50 hover:scale-105'
-                                    : 'bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30'
+                                    : isDark
+                                      ? 'bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30'
+                                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-300'
                                 }`}
                                 title="Approve Student for Tournament Rounds"
                               >
@@ -1162,7 +1168,11 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
                             {canApprove && status !== 'Rejected' && (
                               <button
                                 onClick={() => setActionPrompt({ id: student.id, studentName: student.fullName, action: 'Rejected', note: '' })}
-                                className="px-2.5 py-1 rounded-lg bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 text-[11px] font-heading font-semibold border border-rose-500/30 transition-colors cursor-pointer"
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-heading font-semibold border transition-colors cursor-pointer ${
+                                  isDark
+                                    ? 'bg-rose-600/20 hover:bg-rose-600/30 text-rose-300 border-rose-500/30'
+                                    : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-300'
+                                }`}
                               >
                                 Reject
                               </button>
@@ -1171,7 +1181,11 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
                             {canApprove && status !== 'Correction_Requested' && (
                               <button
                                 onClick={() => setActionPrompt({ id: student.id, studentName: student.fullName, action: 'Correction_Requested', note: '' })}
-                                className="px-2 py-1 rounded-lg bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 text-[10px] font-heading font-semibold border border-purple-500/30 transition-colors cursor-pointer"
+                                className={`px-2 py-1 rounded-lg text-[10px] font-heading font-semibold border transition-colors cursor-pointer ${
+                                  isDark
+                                    ? 'bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border-purple-500/30'
+                                    : 'bg-purple-50 hover:bg-purple-100 text-purple-700 border-purple-300'
+                                }`}
                               >
                                 Correction
                               </button>
