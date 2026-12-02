@@ -421,6 +421,37 @@ export async function apiUnifiedLogin(identifier, password) {
   return { success: false, error: 'Invalid credentials. Please check your email and password.' };
 }
 
+export async function apiRecoverPasswordWithKey({ identifier, resetKey, newPassword }) {
+  try {
+    const res = await fetchWithTimeoutAndRetry(
+      `${API_BASE}/auth/recover-with-key`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          identifier: String(identifier || '').trim(),
+          resetKey: String(resetKey || '').trim(),
+          ...(newPassword ? { newPassword: String(newPassword) } : {}),
+        }),
+      },
+      { timeoutMs: 30000, retries: 1 }
+    );
+    const data = await safeJson(res);
+    if (res && res.ok && data && data.success) {
+      if (data.token) setStudentAuthToken(data.token);
+      if (data.participant) setLoggedInStudent(data.participant);
+      return data;
+    }
+    return {
+      success: false,
+      requireNewPassword: Boolean(data?.requireNewPassword),
+      error: (data && data.error) || 'Could not verify reset key.',
+    };
+  } catch (err) {
+    return { success: false, error: err.message || 'Connection error.' };
+  }
+}
+
 // ==========================================
 // ADMIN ROLES: SUPER ADMIN & SUB-ADMINS
 // ==========================================

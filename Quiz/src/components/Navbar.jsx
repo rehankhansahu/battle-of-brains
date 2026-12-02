@@ -115,21 +115,8 @@ export default function Navbar({
             })}
           </div>
 
-          {/* Right Actions: Login, Register & Theme Toggle */}
+          {/* Right Actions: Register & Theme Toggle */}
           <div className="hidden sm:flex items-center gap-2.5 shrink-0">
-            <button
-              onClick={handleLoginClick}
-              className={`px-4 py-2 text-xs sm:text-sm font-heading font-bold transition-all flex items-center gap-1.5 rounded-xl border shadow-sm shrink-0 cursor-pointer ${
-                currentTheme === 'light' 
-                  ? 'border-blue-300 text-blue-700 bg-blue-50 hover:bg-blue-100 hover:border-blue-400' 
-                  : 'border-sky-500/40 text-sky-300 bg-sky-500/15 hover:bg-sky-500/25 hover:border-sky-400'
-              }`}
-              title="Login to Portal"
-            >
-              <LogIn className="w-3.5 h-3.5 text-blue-500" />
-              <span>Login</span>
-            </button>
-
             <a
               href="#register"
               onClick={onOpenRegister}
@@ -210,17 +197,6 @@ export default function Navbar({
             })}
 
             <div className="pt-3 border-t border-white/10 flex flex-col gap-2">
-              <button
-                onClick={() => {
-                  setMobileMenuOpen(false);
-                  handleLoginClick && handleLoginClick();
-                }}
-                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-heading font-semibold text-white bg-blue-600/30 border border-blue-500/40"
-              >
-                <LogIn className="w-4 h-4 text-blue-400" />
-                <span>Login</span>
-              </button>
-
               <a
                 href="#register"
                 onClick={() => {

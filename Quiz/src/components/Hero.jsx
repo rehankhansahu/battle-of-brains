@@ -140,17 +140,6 @@ export default function Hero({
                 <ArrowRight className="w-4 h-4" />
               </a>
 
-              {handleLoginClick && (
-                <button
-                  type="button"
-                  onClick={handleLoginClick}
-                  className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-lg bg-white hover:bg-slate-100 active:bg-slate-200 text-[#0f172a] font-heading font-bold text-sm sm:text-base shadow-lg transition-colors cursor-pointer"
-                >
-                  <LogIn className="w-4 h-4 text-[#2563eb]" />
-                  <span>Login</span>
-                </button>
-              )}
-
               <a
                 href="#about"
                 className="inline-flex items-center justify-center gap-2 px-5 py-3.5 rounded-lg bg-[#112240] hover:bg-[#183059] border border-[#2a4575] text-white font-heading font-semibold text-sm sm:text-base transition-colors cursor-pointer"

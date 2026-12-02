@@ -123,13 +123,13 @@ export default function Footer({ onOpenAdmin, onOpenStudentPortal, subjects = []
             </div>
 
             <div className="pt-2 flex flex-wrap gap-2.5">
-              {onOpenStudentPortal && (
+              {onOpenAdmin && (
                 <button
-                  onClick={onOpenStudentPortal}
+                  onClick={onOpenAdmin}
                   className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-heading font-bold text-white bg-blue-600 hover:bg-blue-700 transition-all cursor-pointer shadow-md shadow-blue-600/20"
                 >
-                  <IdCard className="w-3.5 h-3.5" />
-                  <span>Login</span>
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Admin Portal</span>
                 </button>
               )}
             </div>

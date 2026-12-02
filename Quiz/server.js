@@ -2982,6 +2982,45 @@ function isSameRegistrationReplay(existing, { studentId, password, registrationR
   }
 }
 
+function sanitizeParticipantForClient(p) {
+  if (!p) return null;
+  const copy = { ...p };
+  delete copy.passwordHash;
+  delete copy.resetKeyHash;
+  delete copy.encryptedPassword;
+  return copy;
+}
+
+function deriveRecoveryCipherKey(resetKey) {
+  return crypto.createHash('sha256').update(`${JWT_SECRET}:bob_recover:${String(resetKey || '').trim()}`).digest();
+}
+
+function encryptRecoverablePassword(plainPassword, resetKey) {
+  if (!plainPassword || !resetKey) return null;
+  const key = deriveRecoveryCipherKey(resetKey);
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const enc = Buffer.concat([cipher.update(String(plainPassword), 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('hex')}:${tag.toString('hex')}:${enc.toString('hex')}`;
+}
+
+function decryptRecoverablePassword(blob, resetKey) {
+  if (!blob || !resetKey) return null;
+  try {
+    const parts = String(blob).split(':');
+    if (parts.length !== 3) return null;
+    const [ivHex, tagHex, encHex] = parts;
+    const key = deriveRecoveryCipherKey(resetKey);
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivHex, 'hex'));
+    decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+    const dec = Buffer.concat([decipher.update(Buffer.from(encHex, 'hex')), decipher.final()]);
+    return dec.toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
 function registrationReplayResponse(res, existing) {
   const token = jwt.sign(
     {
@@ -2994,12 +3033,11 @@ function registrationReplayResponse(res, existing) {
     JWT_SECRET,
     { expiresIn: '7d' }
   );
-  const safeStudent = { ...existing };
-  delete safeStudent.passwordHash;
+  const safeStudent = sanitizeParticipantForClient(existing);
   return res.json({
     success: true,
     alreadyRegistered: true,
-    message: 'You are already registered (your earlier registration was received). Awaiting administrator approval.',
+    message: 'You are already registered (your earlier registration was received).',
     participant: safeStudent,
     token,
   });
@@ -3031,6 +3069,7 @@ async function registerIndividualHandler(req, res) {
     email,
     mobile,
     password,
+    resetKey,
     universityName,
     campus,
     department,
@@ -3055,6 +3094,10 @@ async function registerIndividualHandler(req, res) {
   }
   if (!password || password.length < 6) {
     return res.status(400).json({ error: 'Password must be at least 6 characters long.' });
+  }
+  const cleanResetKey = String(resetKey || '').trim();
+  if (!/^\d{7}$/.test(cleanResetKey)) {
+    return res.status(400).json({ error: '7-digit Reset Password/Key is required (must be exactly 7 digits, e.g. 4829103).' });
   }
 
   const db = readDB();
@@ -3122,6 +3165,8 @@ async function registerIndividualHandler(req, res) {
     degreeProgram: (degreeProgram || 'BS Computer Science').trim(),
     semester: (semester || '7th Semester').trim(),
     passwordHash: bcrypt.hashSync(password, 10),
+    resetKeyHash: bcrypt.hashSync(cleanResetKey, 8),
+    encryptedPassword: encryptRecoverablePassword(password, cleanResetKey),
     registrationStatus: autoApproved ? 'Approved' : 'Pending',
     status: autoApproved ? 'Verified' : 'Pending',
     role: 'Participant',
@@ -3157,12 +3202,11 @@ async function registerIndividualHandler(req, res) {
     { expiresIn: '7d' }
   );
 
-  const safeStudent = { ...newStudent };
-  delete safeStudent.passwordHash;
+  const safeStudent = sanitizeParticipantForClient(newStudent);
 
   res.json({
     success: true,
-    message: 'Individual registration completed! Awaiting administrator approval.',
+    message: autoApproved ? 'Individual registration completed!' : 'Individual registration completed! Awaiting administrator approval.',
     participant: safeStudent,
     registrationNotification: regNotif,
     token,
@@ -3182,6 +3226,7 @@ app.post('/api/auth/register-student', async (req, res) => {
     degreeProgram,
     semester,
     password,
+    resetKey,
     rulesAccepted,
   } = req.body;
 
@@ -3249,6 +3294,10 @@ app.post('/api/auth/register-student', async (req, res) => {
     return res.status(400).json({ error: 'Only 7th Semester and 8th Semester students are eligible to register.' });
   }
 
+  const cleanResetKey = String(resetKey || '').trim();
+  if (cleanResetKey && !/^\d{7}$/.test(cleanResetKey)) {
+    return res.status(400).json({ error: 'Reset key must be exactly 7 digits.' });
+  }
   const autoApproved = isAutoApproveEnabled(db);
   const newStudent = {
     id: newRef,
@@ -3263,6 +3312,10 @@ app.post('/api/auth/register-student', async (req, res) => {
     degreeProgram: canonicalProgram,
     semester: cleanSemester,
     passwordHash: bcrypt.hashSync(password, 8),
+    ...(cleanResetKey ? {
+      resetKeyHash: bcrypt.hashSync(cleanResetKey, 8),
+      encryptedPassword: encryptRecoverablePassword(password, cleanResetKey),
+    } : {}),
     registrationStatus: autoApproved ? 'Approved' : 'Pending',
     status: autoApproved ? 'Verified' : 'Pending',
     role: 'Participant',
@@ -3760,6 +3813,102 @@ app.post('/api/auth/reset-password', (req, res) => {
   res.json({ success: true, message: 'Password has been reset successfully. You can now log in.' });
 });
 
+// Recover or Reset Student Password using 7-digit Reset Key (POST /api/auth/recover-with-key)
+app.post('/api/auth/recover-with-key', async (req, res) => {
+  const { identifier, studentId, email, resetKey, newPassword } = req.body || {};
+  const cleanIdent = String(identifier || studentId || email || '').trim();
+  const cleanKey = String(resetKey || '').trim();
+  const cleanNewPass = newPassword !== undefined ? String(newPassword) : '';
+
+  if (!cleanIdent) {
+    return res.status(400).json({ error: 'Student Registration ID or Email is required.' });
+  }
+  if (!/^\d{7}$/.test(cleanKey)) {
+    return res.status(400).json({ error: 'Please enter your exact 7-digit Reset Key.' });
+  }
+  if (cleanNewPass && cleanNewPass.length < 6) {
+    return res.status(400).json({ error: 'New password must be at least 6 characters long.' });
+  }
+
+  const db = readDB();
+  const upperIdent = cleanIdent.toUpperCase();
+  const lowerIdent = cleanIdent.toLowerCase();
+  const cleanMob = normalizeMobile(cleanIdent);
+  const participants = db.participants || [];
+
+  let student = participants.find((p) =>
+    (p.studentId && p.studentId.trim().toUpperCase() === upperIdent) ||
+    (p.email && p.email.trim().toLowerCase() === lowerIdent) ||
+    (p.id && p.id.trim().toUpperCase() === upperIdent) ||
+    (cleanMob.length >= 10 && normalizeMobile(p.mobile || p.phone) === cleanMob)
+  );
+
+  if (!student && getSupabaseServerClient()) {
+    const supa = await getParticipantFromSupabase({ studentId: upperIdent, email: lowerIdent }).catch(() => null);
+    if (supa) {
+      student = supa;
+      participants.unshift(supa);
+      db.participants = participants;
+    }
+  }
+
+  if (!student) {
+    return res.status(404).json({ error: 'No registered student found matching that Registration ID, Email, or Mobile.' });
+  }
+
+  if (!student.resetKeyHash || !bcrypt.compareSync(cleanKey, student.resetKeyHash)) {
+    return res.status(401).json({ error: 'Invalid 7-digit Reset Key. Please check and try again.' });
+  }
+
+  let visiblePassword = null;
+  let mode = 'recovered';
+
+  if (cleanNewPass) {
+    student.passwordHash = bcrypt.hashSync(cleanNewPass, 10);
+    student.encryptedPassword = encryptRecoverablePassword(cleanNewPass, cleanKey);
+    student.passwordResetAt = new Date().toISOString();
+    visiblePassword = cleanNewPass;
+    mode = 'reset';
+    await Promise.all([
+      syncParticipantToSupabase(student).catch(() => {}),
+      persistDB(db).catch(() => {}),
+    ]);
+    addAuditLog(student.studentId, 'PASSWORD_RESET_WITH_7DIGIT_KEY', 'participant', student.studentId);
+  } else {
+    visiblePassword = decryptRecoverablePassword(student.encryptedPassword, cleanKey);
+    if (!visiblePassword) {
+      return res.status(400).json({
+        error: 'Your 7-digit key is verified, please enter a New Password (min 6 characters) below to set and view your password.',
+        requireNewPassword: true,
+      });
+    }
+    addAuditLog(student.studentId, 'PASSWORD_RECOVERED_WITH_7DIGIT_KEY', 'participant', student.studentId);
+  }
+
+  const token = jwt.sign(
+    {
+      role: 'participant',
+      id: student.id,
+      studentId: student.studentId,
+      fullName: student.fullName,
+      email: student.email,
+    },
+    JWT_SECRET,
+    { expiresIn: '7d' }
+  );
+
+  res.json({
+    success: true,
+    mode,
+    password: visiblePassword,
+    participant: sanitizeParticipantForClient(student),
+    token,
+    message: mode === 'reset'
+      ? 'Password reset successfully! Your password is shown below.'
+      : 'Reset key verified! Your password is shown below.',
+  });
+});
+
 // Verify Current User (GET /api/auth/me)
 app.get('/api/auth/me', authenticateJWT, async (req, res) => {
   if (req.user.role === 'admin') {
@@ -3795,7 +3944,7 @@ app.get('/api/auth/me', authenticateJWT, async (req, res) => {
   }
 
   const safeProfile = { 
-    ...found,
+    ...sanitizeParticipantForClient(found),
     registrationStatus: found.registrationStatus || found.status || 'Pending',
     status: found.status || (found.registrationStatus === 'Approved' ? 'Verified' : 'Pending'),
   };
