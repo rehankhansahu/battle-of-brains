@@ -4550,7 +4550,7 @@ export default function StudentPortal({
                       </div>
 
                       <div className="p-3.5 rounded-2xl bg-sky-50 border border-sky-200">
-                        <span className="text-[11px] font-bold text-slate-500 block">Correct MCQs:</span>
+                        <span className="text-[11px] font-bold text-slate-500 block">Correct Answers:</span>
                         <strong className="text-xl sm:text-2xl font-heading font-black text-emerald-600">
                           {activeDisplayResult.correctCount ?? activeDisplayResult.score ?? 0}
                         </strong>
@@ -4558,11 +4558,13 @@ export default function StudentPortal({
                       </div>
 
                       <div className="p-3.5 rounded-2xl bg-sky-50 border border-sky-200">
-                        <span className="text-[11px] font-bold text-slate-500 block">Incorrect / Skip:</span>
+                        <span className="text-[11px] font-bold text-slate-500 block">Wrong / Skipped:</span>
                         <strong className="text-xl sm:text-2xl font-heading font-black text-rose-600">
-                          {(activeDisplayResult.incorrectCount ?? 0) + (activeDisplayResult.skippedCount ?? 0)}
+                          {(activeDisplayResult.incorrectCount !== undefined || activeDisplayResult.skippedCount !== undefined)
+                            ? ((activeDisplayResult.incorrectCount ?? 0) + (activeDisplayResult.skippedCount ?? 0))
+                            : Math.max(0, (activeDisplayResult.totalQuestions || 0) - (activeDisplayResult.correctCount ?? activeDisplayResult.score ?? 0))}
                         </strong>
-                        <span className="text-[10px] text-slate-500 block font-medium">deductions / skips</span>
+                        <span className="text-[10px] text-slate-500 block font-medium">incorrect / unanswered</span>
                       </div>
                     </div>
 

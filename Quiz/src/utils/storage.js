@@ -852,7 +852,7 @@ export const downloadQuestionsTemplate = (targetSubject = '') => {
         'Option_B': 'Secondary alternative definition',
         'Option_C': 'Unrelated theoretical concept',
         'Option_D': 'Deprecated syntax / feature',
-        'Correct_Option': 'A',
+        'Correct_Answer': 'A',
         'Explanation': `Comprehensive explanation for question 1 in ${sName}.`,
         'Difficulty': 'Easy'
       },
@@ -865,7 +865,7 @@ export const downloadQuestionsTemplate = (targetSubject = '') => {
         'Option_B': 'Optimized algorithmic approach',
         'Option_C': 'Randomized heuristic',
         'Option_D': 'None of the above',
-        'Correct_Option': 'B',
+        'Correct_Answer': 'B',
         'Explanation': 'Optimized approach provides scalable and robust performance.',
         'Difficulty': 'Moderate'
       },
@@ -878,7 +878,7 @@ export const downloadQuestionsTemplate = (targetSubject = '') => {
         'Option_B': 'Consistency and stability',
         'Option_C': 'Arbitrary complexity',
         'Option_D': 'Undefined behavior',
-        'Correct_Option': 'B',
+        'Correct_Answer': 'B',
         'Explanation': 'Standard conditions ensure predictable and consistent execution.',
         'Difficulty': 'Moderate'
       },
@@ -891,7 +891,7 @@ export const downloadQuestionsTemplate = (targetSubject = '') => {
         'Option_B': 'Constant time overhead',
         'Option_C': 'Font rendering latency',
         'Option_D': 'Static type definitions',
-        'Correct_Option': 'A',
+        'Correct_Answer': 'A',
         'Explanation': 'Cache misses and memory access latency represent the primary hardware bottleneck.',
         'Difficulty': 'Advance'
       }
@@ -907,7 +907,7 @@ export const downloadQuestionsTemplate = (targetSubject = '') => {
         'Option_B': '201 Created',
         'Option_C': '204 No Content',
         'Option_D': '400 Bad Request',
-        'Correct_Option': 'B',
+        'Correct_Answer': 'B',
         'Explanation': 'HTTP 201 Created indicates a successful request that created one or more new resources.',
         'Difficulty': 'Easy'
       },
@@ -920,7 +920,7 @@ export const downloadQuestionsTemplate = (targetSubject = '') => {
         'Option_B': 'Vary',
         'Option_C': 'Pragma',
         'Option_D': 'Host',
-        'Correct_Option': 'B',
+        'Correct_Answer': 'B',
         'Explanation': 'The Vary header instructs caches which request headers affect response selection.',
         'Difficulty': 'Moderate'
       },
@@ -933,7 +933,7 @@ export const downloadQuestionsTemplate = (targetSubject = '') => {
         'Option_B': 'X-Powered-By',
         'Option_C': 'Accept-Ranges',
         'Option_D': 'Keep-Alive',
-        'Correct_Option': 'A',
+        'Correct_Answer': 'A',
         'Explanation': 'CSP frame-ancestors (and X-Frame-Options) restrict which origins may embed the document in frames.',
         'Difficulty': 'Advance'
       }
@@ -1029,7 +1029,7 @@ export const downloadPerQuizTemplate = (quiz) => {
       Option_B: 'UDP',
       Option_C: 'ICMP',
       Option_D: 'ARP',
-      Correct_Option: 'A',
+      Correct_Answer: 'A',
       Explanation: 'TCP provides connection-oriented, reliable, ordered byte-stream delivery at Layer 4.',
       Difficulty: diff,
     },
@@ -1045,7 +1045,7 @@ export const downloadPerQuizTemplate = (quiz) => {
       Option_B: '',
       Option_C: '',
       Option_D: '',
-      Correct_Option: '',
+      Correct_Answer: '',
       Explanation: '',
       Difficulty: diff,
     });
@@ -1182,7 +1182,7 @@ export const validateQuizQuestionRows = (rawJson, { defaultSubject = '', default
     const optB = getVal(['Option_B', 'Option B', 'optionB', 'option_b', 'B', 'b', 'OptB']);
     const optC = getVal(['Option_C', 'Option C', 'optionC', 'option_c', 'C', 'c', 'OptC']);
     const optD = getVal(['Option_D', 'Option D', 'optionD', 'option_d', 'D', 'd', 'OptD']);
-    const correctRaw = getVal(['Correct_Option', 'Correct Option', 'Correct', 'correct', 'Answer', 'answer']);
+    const correctRaw = getVal(['Correct_Answer', 'Correct Answer', 'correct_answer', 'correctAnswer', 'Correct_Option', 'Correct Option', 'Correct', 'correct', 'Answer', 'answer']);
     const explanation = getVal(['Explanation', 'explanation', 'Reason', 'reason', 'Hint', 'hint']);
     const difficulty = getVal(['Difficulty', 'difficulty', 'Level', 'level']) || 'Moderate';
 
