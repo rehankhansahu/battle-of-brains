@@ -1068,14 +1068,6 @@ export default function QuizzesManager({ isDark = true }) {
                             >
                               <Download className="w-3.5 h-3.5" /> Download template
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => setAiModalQuiz(quiz)}
-                              className="px-2.5 py-1.5 rounded-lg bg-purple-500/10 hover:bg-purple-500/20 text-purple-400 border border-purple-500/30 text-xs font-bold flex items-center gap-1 cursor-pointer"
-                              title="Generate questions with AI and download as Excel"
-                            >
-                              <Sparkles className="w-3.5 h-3.5" /> Generate with AI
-                            </button>
                             <label className="px-2.5 py-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-400 border border-amber-500/30 text-xs font-bold flex items-center gap-1 cursor-pointer">
                               <FileCheck2 className="w-3.5 h-3.5" /> Validate file
                               <input

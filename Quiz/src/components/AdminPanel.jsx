@@ -3267,7 +3267,7 @@ export default function AdminPanel({
                       </span>
                     </h1>
                     <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                      Essential overview: quizzes, retake requests, templates, AI quiz generator, and live proctoring.
+                      Essential overview: quizzes, retake requests, templates, and live proctoring.
                     </p>
                   </div>
 
@@ -3307,18 +3307,6 @@ export default function AdminPanel({
                       >
                         <Download className="w-3.5 h-3.5" />
                         <span>Quiz Template</span>
-                      </button>
-                    )}
-
-                    {can('manage_quiz') && (
-                      <button
-                        type="button"
-                        onClick={() => setShowBankAiModal(true)}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 shadow-sm transition-all cursor-pointer"
-                        title="Generate MCQs using AI and download as Excel"
-                      >
-                        <Sparkles className="w-3.5 h-3.5" />
-                        <span>Generate Quiz with AI</span>
                       </button>
                     )}
 
@@ -4331,16 +4319,6 @@ export default function AdminPanel({
                   >
                     <FileSpreadsheet className="w-3.5 h-3.5" />
                     <span>Export</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowBankAiModal(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-heading font-bold text-purple-600 dark:text-purple-300 bg-purple-500/10 border border-purple-500/30 hover:bg-purple-500/20 transition-all cursor-pointer"
-                    title="Generate questions with AI and download as Excel"
-                  >
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Generate with AI</span>
                   </button>
 
                   <button
