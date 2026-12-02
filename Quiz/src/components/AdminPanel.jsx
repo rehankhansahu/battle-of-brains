@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { 
   LayoutDashboard,
+  History,
   Settings, 
   X, 
   Save, 
@@ -145,6 +146,7 @@ import AnnouncementsManager from './admin/AnnouncementsManager';
 import AuditLogsViewer from './admin/AuditLogsViewer';
 import AiGenerateModal from './admin/AiGenerateModal';
 import ParticipantsCredentialsManager from './admin/ParticipantsCredentialsManager';
+import QuizHistoryManager from './admin/QuizHistoryManager';
 import RetakePermissionsManager from './admin/RetakePermissionsManager';
 import SubAdminManager from './admin/SubAdminManager';
 import QuizzesManager from './admin/QuizzesManager';
@@ -175,6 +177,7 @@ export default function AdminPanel({
   // Which permission opens each tab (sub-admins). 'super' = super admin only.
   const TAB_PERMISSIONS = {
     dashboard: null,
+    quizHistory: null,
     schedule: ['manage_quiz'],
     questions: ['manage_quiz'],
     subjects: ['manage_quiz'],
@@ -2548,6 +2551,7 @@ export default function AdminPanel({
   // Nav items configuration (clean single-line labels, grouped by domain)
   const navTabs = [
     { id: 'dashboard', group: 'Overview', label: 'Dashboard', icon: LayoutDashboard, badge: null },
+    { id: 'quizHistory', group: 'Overview', label: 'Quiz History', icon: History, badge: null },
     { id: 'schedule', group: 'Competition', label: 'Quizzes & Schedule', icon: CalendarClock, badge: null },
     { id: 'questions', group: 'Competition', label: 'Question Bank', icon: FileSpreadsheet, badge: `${(questions || []).length}` },
     { id: 'subjects', group: 'Competition', label: 'Subjects', icon: BookOpen, badge: `${(subjects || []).length}` },
@@ -5471,6 +5475,10 @@ export default function AdminPanel({
 
           {activeTab === 'credentials' && (
             <ParticipantsCredentialsManager isDark={isDark} />
+          )}
+
+          {activeTab === 'quizHistory' && (
+            <QuizHistoryManager isDark={isDark} onBankUpdated={reloadQuestionsFromServer} />
           )}
 
           {activeTab === 'audit' && (

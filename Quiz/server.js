@@ -852,7 +852,7 @@ function getQuizState(quiz, now = Date.now()) {
   if (quiz.status === 'stopped') return 'ENDED';
   if (endMs && now >= endMs) return 'ENDED';
   if (getQuizSource(quiz) === 'import' && !hasQuizQuestions(quiz)) {
-    if (startMs && now >= startMs) return 'AWAITING_QUESTIONS';
+    if (!startMs || now >= startMs) return 'AWAITING_QUESTIONS';
     return 'UPCOMING';
   }
   if (quiz.status === 'live') return 'LIVE'; // started manually by the admin
@@ -904,6 +904,226 @@ function ensureQuizzes(db) {
     });
   }
   return db;
+}
+
+function resolveAssignedQuestionsForQuiz(db, quiz) {
+  if (!quiz) return [];
+  const lookup = new Map();
+  for (const q of [...(db.questions || []), ...(db.publishedQuestions || [])]) {
+    if (q && q.id) lookup.set(q.id, q);
+  }
+  const attemptAllocLookup = new Map();
+  for (const a of (db.attempts || [])) {
+    if (attemptQuizId(a) !== quiz.id) continue;
+    for (const aq of (a.allocatedQuestions || [])) {
+      if (aq && aq.id && !attemptAllocLookup.has(aq.id)) {
+        attemptAllocLookup.set(aq.id, aq);
+      }
+    }
+  }
+
+  const rawList = [];
+  if (Array.isArray(quiz.questions) && quiz.questions.length > 0) {
+    rawList.push(...quiz.questions);
+  }
+  if (Array.isArray(quiz.questionIds) && quiz.questionIds.length > 0) {
+    for (const qid of quiz.questionIds) {
+      const found = lookup.get(qid) || attemptAllocLookup.get(qid);
+      if (found) rawList.push(found);
+    }
+  }
+
+  const seen = new Set();
+  const out = [];
+  for (const raw of rawList) {
+    if (!raw || !raw.question) continue;
+    const key = raw.id || String(raw.question).trim().toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const full = (raw.id && lookup.get(raw.id)) || raw;
+    const options = Array.isArray(full.options) && full.options.length > 0
+      ? full.options.map((o) => String(o || '').trim()).filter(Boolean)
+      : [full.optionA, full.optionB, full.optionC, full.optionD].map((o) => String(o || '').trim()).filter(Boolean);
+
+    let correctIndex = Number.isInteger(full.correctIndex) ? full.correctIndex : -1;
+    if (correctIndex < 0 && full.correctAnswer) {
+      const idx = options.findIndex((o) => o.toLowerCase() === String(full.correctAnswer).trim().toLowerCase());
+      if (idx >= 0) correctIndex = idx;
+      else if (/^[A-D]$/i.test(String(full.correctAnswer).trim())) {
+        correctIndex = String(full.correctAnswer).trim().toUpperCase().charCodeAt(0) - 65;
+      }
+    }
+    if (correctIndex < 0 || correctIndex >= options.length) correctIndex = 0;
+
+    out.push({
+      id: full.id || `QH-${out.length + 1}`,
+      question: String(full.question || '').trim(),
+      options,
+      correctIndex,
+      correctAnswer: options[correctIndex] || String(full.correctAnswer || ''),
+      subject: full.subjectName || full.subject || quiz.subjectFilter || 'General Computer Science',
+      subjectName: full.subjectName || full.subject || quiz.subjectFilter || 'General Computer Science',
+      topic: full.questionSet || full.topic || quiz.questionSet || '',
+      questionSet: full.questionSet || full.topic || quiz.questionSet || '',
+      difficulty: full.difficulty || 'Moderate',
+      explanation: full.explanation || '',
+    });
+  }
+  return out;
+}
+
+function buildQuizHistoryParticipants(db, quiz, fallbackQuestionCount = 0) {
+  if (!quiz) return [];
+  const attempts = (db.attempts || []).filter((a) => attemptQuizId(a) === quiz.id);
+  const results = (db.results || []).filter((r) => isSameQuiz(r, quiz.id));
+  const byStudent = new Map();
+
+  for (const a of attempts) {
+    const sid = String(a.studentId || '').trim();
+    if (!sid) continue;
+    const prev = byStudent.get(sid);
+    if (!prev) {
+      byStudent.set(sid, { attempts: [a], result: null });
+    } else {
+      prev.attempts.push(a);
+    }
+  }
+  for (const r of results) {
+    const sid = String(r.studentId || '').trim();
+    if (!sid) continue;
+    if (!byStudent.has(sid)) {
+      byStudent.set(sid, { attempts: [], result: r });
+    } else if (!byStudent.get(sid).result) {
+      byStudent.get(sid).result = r;
+    }
+  }
+
+  const rows = [];
+  for (const [sid, entry] of byStudent.entries()) {
+    const p = findParticipantRecord(db, sid);
+    const finished = entry.attempts
+      .filter((a) => FINISHED_ATTEMPT_STATUSES.includes(a.status))
+      .sort((a, b) => (Number(b.score) || 0) - (Number(a.score) || 0));
+    const latest = finished[0] || entry.attempts[0] || null;
+    const resultRec = entry.result;
+
+    const answers = latest?.answers || [];
+    const totalQ = latest?.allocatedQuestionIds?.length || quiz.questionCount || fallbackQuestionCount || 0;
+    const score = Number((resultRec?.score ?? latest?.score ?? 0).toFixed(2));
+    const correctCount = answers.filter((ans) => ans.isCorrect).length;
+    const wrongCount = answers.filter((ans) => !ans.isCorrect && ans.selectedOptionIndex !== undefined).length;
+    const percentage = totalQ > 0 ? Math.round((score / totalQ) * 100) : 0;
+
+    const startedAt = latest?.startedAt || null;
+    const completedAt = resultRec?.completedAt || latest?.finishedAt || null;
+    const durationSeconds = (startedAt && completedAt)
+      ? Math.max(0, Math.round((new Date(completedAt).getTime() - new Date(startedAt).getTime()) / 1000))
+      : null;
+
+    const rawStatus = latest?.status || (completedAt ? 'completed' : 'pending');
+    const isCompleted = FINISHED_ATTEMPT_STATUSES.includes(rawStatus) || Boolean(completedAt);
+    const statusLabel = rawStatus === 'completed'
+      ? 'Completed'
+      : rawStatus === 'timed_out'
+        ? 'Timed Out'
+        : rawStatus === 'terminated'
+          ? 'Terminated'
+          : rawStatus === 'in_progress'
+            ? 'In Progress'
+            : String(rawStatus || 'Pending');
+
+    rows.push({
+      studentId: sid,
+      fullName: p?.fullName || latest?.studentName || resultRec?.studentName || sid,
+      email: p?.email || latest?.studentEmail || '—',
+      department: p?.department || p?.degreeProgram || '—',
+      semester: p?.semester || '—',
+      score,
+      totalQuestions: totalQ,
+      correctCount,
+      wrongCount,
+      percentage,
+      status: statusLabel,
+      isCompleted,
+      startedAt,
+      completedAt,
+      durationSeconds,
+      rank: 0,
+      isWinner: false,
+    });
+  }
+
+  rows.sort((a, b) => {
+    if (a.isCompleted !== b.isCompleted) return a.isCompleted ? -1 : 1;
+    if (b.score !== a.score) return b.score - a.score;
+    if (a.durationSeconds !== null && b.durationSeconds !== null && a.durationSeconds !== b.durationSeconds) {
+      return a.durationSeconds - b.durationSeconds;
+    }
+    if (a.completedAt && b.completedAt) return new Date(a.completedAt) - new Date(b.completedAt);
+    return a.studentId.localeCompare(b.studentId);
+  });
+
+  const finishedScorers = rows.filter((r) => r.isCompleted && r.score > 0);
+  const topScore = finishedScorers.length > 0 ? finishedScorers[0].score : null;
+  rows.forEach((r, idx) => {
+    r.rank = idx + 1;
+    if (topScore !== null && r.isCompleted && r.score === topScore && idx === 0) {
+      r.isWinner = true;
+    } else if (
+      topScore !== null &&
+      r.isCompleted &&
+      r.score === topScore &&
+      rows[0].durationSeconds === r.durationSeconds
+    ) {
+      r.isWinner = true;
+    }
+  });
+
+  return rows;
+}
+
+function archiveQuizToHistory(db, quiz, endedAtIso = null) {
+  if (!db || !quiz || !quiz.id) return null;
+  if (!Array.isArray(db.quizHistory)) db.quizHistory = [];
+  const existingIdx = db.quizHistory.findIndex((h) => h && h.id === quiz.id);
+  const existing = existingIdx >= 0 ? db.quizHistory[existingIdx] : null;
+
+  const liveQuestions = resolveAssignedQuestionsForQuiz(db, quiz);
+  const questions = liveQuestions.length > 0 ? liveQuestions : (existing?.questions || []);
+  const liveStudents = buildQuizHistoryParticipants(db, quiz, questions.length);
+  const students = liveStudents.length > 0 ? liveStudents : (existing?.students || []);
+  const winners = students.filter((s) => s.isWinner);
+  const completedAt = endedAtIso || quiz.endAt || existing?.completedAt || quiz.updatedAt || new Date().toISOString();
+
+  const record = {
+    id: quiz.id,
+    title: quiz.title,
+    completedAt,
+    createdAt: quiz.createdAt || existing?.createdAt || null,
+    startAt: quiz.startAt || existing?.startAt || null,
+    endAt: quiz.endAt || completedAt,
+    questionSource: getQuizSource(quiz),
+    questionCount: questions.length || quiz.questionCount || quiz.plannedQuestionCount || 0,
+    timePerQuestionSeconds: quiz.timePerQuestionSeconds || DEFAULT_SECONDS_PER_QUESTION,
+    subjectFilter: quiz.subjectFilter || 'All Subjects',
+    questionSet: quiz.questionSet || '',
+    difficultyFilter: quiz.difficultyFilter || 'All Levels',
+    audience: quiz.audience || { type: 'all' },
+    ownerSubAdminId: quiz.ownerSubAdminId || null,
+    createdBy: quiz.createdBy || 'ADMIN',
+    students,
+    winners,
+    questions,
+    copiedToBankAt: existing?.copiedToBankAt || null,
+    archivedAt: new Date().toISOString(),
+  };
+
+  if (existingIdx >= 0) db.quizHistory[existingIdx] = record;
+  else db.quizHistory.unshift(record);
+
+  db.quizHistory.sort((a, b) => new Date(b.completedAt || 0) - new Date(a.completedAt || 0));
+  return record;
 }
 
 const sameStudentId = (a, b) => Boolean(a && b && String(a).trim().toLowerCase() === String(b).trim().toLowerCase());
@@ -2173,6 +2393,7 @@ function normalizeDB(parsed) {
     if (!parsed.documentSecurityLogs) parsed.documentSecurityLogs = [];
     if (!parsed.retakePermissions) parsed.retakePermissions = [];
     if (!Array.isArray(parsed.subAdmins)) parsed.subAdmins = [];
+    if (!Array.isArray(parsed.quizHistory)) parsed.quizHistory = [];
     if (!parsed.schedule) parsed.schedule = DEFAULT_SCHEDULE;
     parsed.rounds = DEFAULT_ROUNDS;
     if (!parsed.publishedQuestions || parsed.publishedQuestions.length === 0) {
@@ -5490,9 +5711,6 @@ app.post('/api/admin/quizzes', requirePermission('manage_quiz'), async (req, res
   const start = parseQuizDate(startAt);
   const end = parseQuizDate(endAt);
   if (start === undefined || end === undefined) return res.status(400).json({ error: 'Invalid start or end date/time.' });
-  if (questionSource === 'import' && !start) {
-    return res.status(400).json({ error: 'Start date & time is required for import-at-start quizzes.', validationError: true });
-  }
   if (start && end && new Date(end) <= new Date(start)) {
     return res.status(400).json({ error: 'End time must be after the start time.' });
   }
@@ -6042,6 +6260,7 @@ app.post('/api/admin/quizzes/:id/stop', requirePermission('manage_quiz'), async 
   quiz.status = 'stopped';
   if (!quiz.endAt || new Date(quiz.endAt).getTime() > Date.now()) quiz.endAt = nowIso;
   quiz.updatedAt = nowIso;
+  archiveQuizToHistory(db, quiz, nowIso);
   lastQuizzesWriteAt = Date.now();
   await syncQuizzesToSupabase(db.quizzes);
   await persistDB(db);
@@ -6059,9 +6278,13 @@ app.post('/api/admin/quizzes/bulk-delete', requirePermission('manage_quiz'), asy
   const db = readDB();
   const scopedDepts = getScopedDepartments(req.user);
   const deletedIds = new Set();
+  const attemptsList = db.attempts || [];
   db.quizzes = (db.quizzes || []).filter((q) => {
     if (!idSet.has(q.id)) return true;
     if (!isQuizOwnedAndInScope(q, req.user, db)) return true;
+    if (getQuizState(q) === 'ENDED' || attemptsList.some((a) => attemptQuizId(a) === q.id)) {
+      archiveQuizToHistory(db, q);
+    }
     deletedIds.add(q.id);
     return false;
   });
@@ -6090,6 +6313,12 @@ app.delete('/api/admin/quizzes', requireSuperAdmin, async (req, res) => {
   const db = readDB();
   const removed = (db.quizzes || []).length;
   const deletedIds = new Set((db.quizzes || []).map((q) => q.id));
+  const attemptsList = db.attempts || [];
+  for (const q of (db.quizzes || [])) {
+    if (getQuizState(q) === 'ENDED' || attemptsList.some((a) => attemptQuizId(a) === q.id)) {
+      archiveQuizToHistory(db, q);
+    }
+  }
   db.quizzes = [];
   const nowIso = new Date().toISOString();
   db.retakeRequests = (db.retakeRequests || []).map((r) =>
@@ -6113,6 +6342,9 @@ app.delete('/api/admin/quizzes/:id', requirePermission('manage_quiz'), async (re
   if (!isQuizOwnedAndInScope(quiz, req.user, db)) {
     return res.status(403).json({ error: `Access forbidden: you can only manage quizzes created by your account (${formatScopeLabel(scopedDepts)}).` });
   }
+  if (getQuizState(quiz) === 'ENDED' || (db.attempts || []).some((a) => attemptQuizId(a) === quiz.id)) {
+    archiveQuizToHistory(db, quiz);
+  }
   db.quizzes = (db.quizzes || []).filter((q) => q.id !== quiz.id);
   db.retakeRequests = (db.retakeRequests || []).map((r) =>
     r.quizId === quiz.id && r.status === 'PENDING' ? { ...r, status: 'REJECTED', adminNote: 'Quiz was deleted.', decidedAt: new Date().toISOString() } : r
@@ -6121,6 +6353,109 @@ app.delete('/api/admin/quizzes/:id', requirePermission('manage_quiz'), async (re
   await syncQuizzesToSupabase(db.quizzes);
   await persistDB(db);
   addAuditLog(req.user?.username || 'ADMIN', 'QUIZ_DELETED', 'quiz_engine', quiz.id, { title: quiz.title });
+  res.json({ success: true });
+});
+
+// --- Admin: Quiz History (Completed / Ended Quizzes with Students, Winner, & Assigned Questions)
+app.get('/api/admin/quiz-history', authenticateJWT, async (req, res) => {
+  if (!req.user || req.user.role !== 'admin') {
+    return res.status(403).json({ success: false, error: 'Admin access required.' });
+  }
+  const db = readDB();
+  if (!Array.isArray(db.quizHistory)) db.quizHistory = [];
+  let updated = false;
+
+  for (const quiz of db.quizzes || []) {
+    if (getQuizState(quiz) === 'ENDED' && isQuizOwnedAndInScope(quiz, req.user, db)) {
+      const existing = db.quizHistory.find((h) => h && h.id === quiz.id);
+      const attemptCount = (db.attempts || []).filter((a) => attemptQuizId(a) === quiz.id).length;
+      if (!existing || (existing.students || []).length < attemptCount) {
+        archiveQuizToHistory(db, quiz);
+        updated = true;
+      }
+    }
+  }
+  if (updated) {
+    await persistDB(db).catch(() => {});
+  }
+
+  const history = (db.quizHistory || []).filter((h) => {
+    if (!h) return false;
+    if (isSuperAdmin(req.user)) return true;
+    return !h.ownerSubAdminId || h.ownerSubAdminId === req.user.subAdminId;
+  });
+  res.json({ success: true, history });
+});
+
+// --- Admin: One-click import assigned questions from a completed quiz into Question Bank
+app.post('/api/admin/quiz-history/:id/import-to-bank', authenticateJWT, async (req, res) => {
+  if (!req.user || req.user.role !== 'admin') {
+    return res.status(403).json({ success: false, error: 'Admin access required.' });
+  }
+  const db = readDB();
+  const record = (db.quizHistory || []).find((h) => h && h.id === req.params.id);
+  if (!record) {
+    return res.status(404).json({ success: false, error: 'Quiz history record not found.' });
+  }
+  const assignedQuestions = Array.isArray(record.questions) ? record.questions : [];
+  if (assignedQuestions.length === 0) {
+    return res.status(400).json({ success: false, error: 'No assigned questions found in this quiz history.' });
+  }
+
+  const bank = db.questions || [];
+  const existingKeys = new Set(
+    bank
+      .filter((q) => isQuestionOwnedByUser(q, req.user))
+      .map((q) => `${String(q.subjectName || q.subject || '').trim().toLowerCase()}::${String(q.question || '').trim().toLowerCase()}`)
+  );
+
+  const toAdd = [];
+  let skippedDuplicates = 0;
+  for (const q of assignedQuestions) {
+    const subj = String(q.subjectName || q.subject || record.subjectFilter || 'General Computer Science').trim();
+    const key = `${subj.toLowerCase()}::${String(q.question || '').trim().toLowerCase()}`;
+    if (existingKeys.has(key)) {
+      skippedDuplicates += 1;
+      continue;
+    }
+    existingKeys.add(key);
+    toAdd.push(normalizeQuestion({
+      ...q,
+      id: generateQuestionId(),
+      subject: subj,
+      subjectName: subj,
+      topic: String(q.questionSet || q.topic || record.questionSet || '').trim(),
+      questionSet: String(q.questionSet || q.topic || record.questionSet || '').trim(),
+      ownerSubAdminId: req.user?.subAdminId || null,
+      createdBy: req.user?.username || 'ADMIN',
+      createdAt: new Date().toISOString(),
+    }));
+  }
+
+  db.questions = [...toAdd, ...bank];
+  record.copiedToBankAt = new Date().toISOString();
+  await persistQuestionBank(db);
+  await persistDB(db);
+
+  res.json({
+    success: true,
+    importedCount: toAdd.length,
+    skippedDuplicates,
+    totalBankCount: db.questions.filter((q) => isQuestionOwnedByUser(q, req.user)).length,
+  });
+});
+
+// --- Admin: Delete a quiz history record
+app.delete('/api/admin/quiz-history/:id', authenticateJWT, async (req, res) => {
+  if (!req.user || req.user.role !== 'admin') {
+    return res.status(403).json({ success: false, error: 'Admin access required.' });
+  }
+  const db = readDB();
+  const before = (db.quizHistory || []).length;
+  db.quizHistory = (db.quizHistory || []).filter((h) => h && h.id !== req.params.id);
+  if (db.quizHistory.length !== before) {
+    await persistDB(db);
+  }
   res.json({ success: true });
 });
 

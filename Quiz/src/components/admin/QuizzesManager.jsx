@@ -15,8 +15,6 @@ import {
   Clock,
   ListChecks,
   Shuffle,
-  UserCheck,
-  Search,
   Download,
   Upload,
   FileCheck2,
@@ -110,12 +108,10 @@ function AudiencePicker({
   onChange,
   participants,
   isDark,
-  input,
   muted,
   scopedDepartments = [],
   scopedSemesters = [],
 }) {
-  const [search, setSearch] = useState('');
   const hasDeptScope = Array.isArray(scopedDepartments) && scopedDepartments.length > 0;
   const hasSemScope = Array.isArray(scopedSemesters) && scopedSemesters.length > 0;
   const isScoped = hasDeptScope || hasSemScope;
@@ -140,14 +136,6 @@ function AudiencePicker({
     });
     return list;
   }, [hasSemScope, scopedSemesters, value.semesters]);
-  const shownStudents = useMemo(() => {
-    const term = search.trim().toLowerCase();
-    if (!term) return approved;
-    return approved.filter((p) =>
-      [p.fullName, p.studentId, p.email, participantDept(p), participantSem(p)]
-        .some((v) => String(v || '').toLowerCase().includes(term))
-    );
-  }, [approved, search]);
 
   const batchMatches = useMemo(() => {
     if (value.type !== 'batch') return 0;
@@ -176,14 +164,10 @@ function AudiencePicker({
     <div className="space-y-2.5">
       <div className="flex flex-wrap gap-1.5">
         {(isScoped
-          ? [
-              ['batch', `Batch (${[...scopedDepartments, ...scopedSemesters].join(' • ') || 'scoped'})`],
-              ['students', 'Specific students'],
-            ]
+          ? [['batch', `Batch (${[...scopedDepartments, ...scopedSemesters].join(' • ') || 'scoped'})`]]
           : [
               ['all', 'All approved students'],
               ['batch', 'Batch (department / semester)'],
-              ['students', 'Specific students'],
             ]
         ).map(([type, label]) => (
           <button key={type} type="button" onClick={() => onChange({ ...value, type })} className={chip(value.type === type)}>
@@ -214,51 +198,69 @@ function AudiencePicker({
           <div className={`text-[11px] ${muted}`}>{batchMatches} approved student(s) match this batch right now.</div>
         </div>
       )}
+    </div>
+  );
+}
 
-      {value.type === 'students' && (
-        <div className="space-y-2">
-          <div className="flex items-center gap-2">
-            <div className="relative flex-1">
-              <Search className={`w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 ${muted}`} />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search name, ID, department…"
-                className={`w-full pl-8 pr-3 py-2 rounded-xl border text-xs ${input}`}
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => onChange({ ...value, studentIds: Array.from(new Set([...value.studentIds, ...shownStudents.map((p) => p.studentId)])) })}
-              className={chip(false)}
-            >
-              Select shown
-            </button>
-            <button type="button" onClick={() => onChange({ ...value, studentIds: [] })} className={chip(false)}>
-              Clear
-            </button>
-          </div>
-          <div className={`max-h-56 overflow-y-auto rounded-xl border divide-y ${isDark ? 'border-slate-800 divide-slate-800' : 'border-slate-200 divide-slate-200'}`}>
-            {shownStudents.length === 0 && <div className={`p-3 text-xs ${muted}`}>No approved students found.</div>}
-            {shownStudents.map((p) => (
-              <label key={p.studentId} className={`flex items-center gap-2.5 px-3 py-2 text-xs cursor-pointer ${isDark ? 'hover:bg-slate-800/60' : 'hover:bg-slate-50'}`}>
-                <input
-                  type="checkbox"
-                  checked={value.studentIds.includes(p.studentId)}
-                  onChange={() => toggle('studentIds', p.studentId)}
-                  className="w-4 h-4 accent-blue-600"
-                />
-                <span className="font-semibold">{p.fullName}</span>
-                <span className={`font-mono ${muted}`}>{p.studentId}</span>
-                <span className={`ml-auto ${muted}`}>{[participantDept(p), participantSem(p)].filter(Boolean).join(' • ')}</span>
-              </label>
-            ))}
-          </div>
-          <div className={`text-[11px] font-bold ${muted}`}>
-            <UserCheck className="w-3.5 h-3.5 inline mr-1" />
-            {value.studentIds.length} student(s) selected
-          </div>
+const TIMER_PRESETS = [10, 15, 20, 25, 30];
+
+/** Preset + custom seconds-per-question selector for quiz creation and editing. */
+function TimerPicker({ value, onChange, isDark, input, muted }) {
+  const numVal = Number(value);
+  const [customMode, setCustomMode] = useState(() => Boolean(numVal) && !TIMER_PRESETS.includes(numVal));
+
+  useEffect(() => {
+    if (numVal && !TIMER_PRESETS.includes(numVal)) setCustomMode(true);
+  }, [numVal]);
+
+  const chipCls = (active) =>
+    `px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+      active
+        ? 'bg-blue-600 border-blue-600 text-white'
+        : isDark
+          ? 'bg-slate-950 border-slate-700 text-slate-300 hover:bg-slate-800'
+          : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-100'
+    }`;
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {TIMER_PRESETS.map((sec) => {
+        const active = !customMode && numVal === sec;
+        return (
+          <button
+            key={sec}
+            type="button"
+            onClick={() => {
+              setCustomMode(false);
+              onChange(sec);
+            }}
+            className={chipCls(active)}
+          >
+            {sec}s
+          </button>
+        );
+      })}
+      <button
+        type="button"
+        onClick={() => setCustomMode(true)}
+        className={chipCls(customMode)}
+      >
+        Custom
+      </button>
+      {customMode && (
+        <div className="flex items-center gap-1.5">
+          <input
+            type="number"
+            min={5}
+            max={300}
+            required
+            placeholder="Sec"
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            aria-label="Custom seconds per question"
+            className={`w-24 px-2.5 py-2 rounded-xl border text-xs font-semibold ${input}`}
+          />
+          <span className={`text-xs font-semibold ${muted}`}>sec</span>
         </div>
       )}
     </div>
@@ -300,9 +302,6 @@ export default function QuizzesManager({ isDark = true }) {
     topicsText: '',
     difficulty: 'All',
     questionCount: 14,
-    startNow: false,
-    startAt: '',
-    endAt: '',
     timePerQuestionSeconds: 15,
     audience: defaultAudience,
     shuffleQuestions: true,
@@ -311,7 +310,7 @@ export default function QuizzesManager({ isDark = true }) {
   const [creating, setCreating] = useState(false);
   const [breakdown, setBreakdown] = useState(null);
 
-  const [editing, setEditing] = useState(null); // { id, title, startAt, endAt, audience, shuffleQuestions, shuffleOptions }
+  const [editing, setEditing] = useState(null); // { id, title, startAt, endAt, timePerQuestionSeconds, audience, shuffleQuestions, shuffleOptions }
   const [validationReportModal, setValidationReportModal] = useState(null); // { quiz, fileName, report }
   const [importModal, setImportModal] = useState(null); // { quiz, mode: 'start'|'scheduled', fileName, report, extendEndTime, submitting, serverResult, mismatchInfo }
   const [aiModalQuiz, setAiModalQuiz] = useState(null);
@@ -397,16 +396,9 @@ export default function QuizzesManager({ isDark = true }) {
     e.preventDefault();
     setBreakdown(null);
     const isImport = form.questionSource === 'import';
-    if (isImport && !form.startAt) {
-      flash('Start date & time is required for import-at-start quizzes.', true);
-      return;
-    }
-    if (!isImport && !form.startNow && !form.startAt) {
-      flash('Choose a start date & time, or tick "Start immediately".', true);
-      return;
-    }
-    if (form.audience.type === 'students' && form.audience.studentIds.length === 0) {
-      flash('Select at least one student, or choose "All approved students".', true);
+    const perQ = Number(form.timePerQuestionSeconds);
+    if (!perQ || perQ < 5 || perQ > 300) {
+      flash('Seconds per question must be between 5 and 300.', true);
       return;
     }
     if (form.audience.type === 'batch' && !form.audience.departments.length && !form.audience.semesters.length) {
@@ -414,7 +406,6 @@ export default function QuizzesManager({ isDark = true }) {
       return;
     }
     setCreating(true);
-    const startIso = !isImport && form.startNow ? new Date().toISOString() : fromLocalInput(form.startAt);
     const topics = isImport
       ? form.topicsText.split(',').map((t) => t.trim()).filter(Boolean)
       : (form.questionSet && form.questionSet !== 'all' ? [form.questionSet] : []);
@@ -427,9 +418,9 @@ export default function QuizzesManager({ isDark = true }) {
       difficulty: form.difficulty,
       questionCount: Number(form.questionCount),
       plannedQuestionCount: Number(form.questionCount),
-      startAt: startIso,
-      endAt: fromLocalInput(form.endAt),
-      timePerQuestionSeconds: Number(form.timePerQuestionSeconds),
+      startAt: null,
+      endAt: null,
+      timePerQuestionSeconds: perQ,
       audience: audienceFromForm(form.audience),
       shuffleQuestions: form.shuffleQuestions,
       shuffleOptions: form.shuffleOptions,
@@ -438,10 +429,10 @@ export default function QuizzesManager({ isDark = true }) {
     if (res.success) {
       flash(
         isImport
-          ? `"${res.quiz?.title}" scheduled (Just-in-time import). Download its template and import questions at start time.`
-          : `"${res.quiz?.title}" created. ${form.startNow ? 'It is live now.' : 'Students will be able to join when it starts.'}`
+          ? `"${res.quiz?.title}" created (Just-in-time import). Download its template and import questions when ready.`
+          : `"${res.quiz?.title}" created. Click Start now below whenever you want students to join.`
       );
-      setForm((f) => ({ ...f, title: '', topicsText: '', startAt: '', endAt: '', startNow: false }));
+      setForm((f) => ({ ...f, title: '', topicsText: '' }));
       load(true);
     } else {
       flash(res.error || 'Failed to create quiz.', true);
@@ -660,6 +651,7 @@ export default function QuizzesManager({ isDark = true }) {
         title: editing.title,
         startAt: fromLocalInput(editing.startAt),
         endAt: fromLocalInput(editing.endAt),
+        timePerQuestionSeconds: Number(editing.timePerQuestionSeconds) || 15,
         audience: audienceFromForm(editing.audience),
         shuffleQuestions: editing.shuffleQuestions,
         shuffleOptions: editing.shuffleOptions,
@@ -725,7 +717,7 @@ export default function QuizzesManager({ isDark = true }) {
             </button>
             <button
               type="button"
-              onClick={() => setForm((f) => ({ ...f, questionSource: 'import', startNow: false }))}
+              onClick={() => setForm((f) => ({ ...f, questionSource: 'import' }))}
               className={`px-3 py-1 rounded-lg cursor-pointer transition-colors ${
                 form.questionSource === 'import' ? 'bg-purple-600 text-white' : muted
               }`}
@@ -767,15 +759,17 @@ export default function QuizzesManager({ isDark = true }) {
             />
           </label>
           <label className="space-y-1">
-            <span className={`text-[11px] font-bold uppercase ${muted}`}>Seconds / question</span>
-            <input
-              type="number"
-              min={5}
-              max={300}
-              value={form.timePerQuestionSeconds}
-              onChange={(e) => setForm({ ...form, timePerQuestionSeconds: e.target.value })}
+            <span className={`text-[11px] font-bold uppercase ${muted}`}>Difficulty Level</span>
+            <select
+              value={form.difficulty}
+              onChange={(e) => setForm({ ...form, difficulty: e.target.value })}
               className={`w-full px-3 py-2.5 rounded-xl border text-sm ${input}`}
-            />
+            >
+              <option value="All">All Levels (Mixed)</option>
+              <option value="Easy">Easy Only</option>
+              <option value="Moderate">Moderate Only</option>
+              <option value="Advance">Advance / Hard Only</option>
+            </select>
           </label>
           <label className="space-y-1">
             <span className={`text-[11px] font-bold uppercase ${muted}`}>Subject Scope</span>
@@ -816,52 +810,16 @@ export default function QuizzesManager({ isDark = true }) {
               </select>
             </label>
           )}
-          <label className="space-y-1">
-            <span className={`text-[11px] font-bold uppercase ${muted}`}>Difficulty Level</span>
-            <select
-              value={form.difficulty}
-              onChange={(e) => setForm({ ...form, difficulty: e.target.value })}
-              className={`w-full px-3 py-2.5 rounded-xl border text-sm ${input}`}
-            >
-              <option value="All">All Levels (Mixed)</option>
-              <option value="Easy">Easy Only</option>
-              <option value="Moderate">Moderate Only</option>
-              <option value="Advance">Advance / Hard Only</option>
-            </select>
-          </label>
-          <label className="space-y-1">
-            <span className={`text-[11px] font-bold uppercase ${muted}`}>
-              Starts at {form.questionSource === 'import' ? '*' : ''}
-            </span>
-            <input
-              type="datetime-local"
-              required={form.questionSource === 'import'}
-              disabled={form.questionSource === 'bank' && form.startNow}
-              value={form.startAt}
-              onChange={(e) => setForm({ ...form, startAt: e.target.value })}
-              className={`w-full px-3 py-2.5 rounded-xl border text-sm ${input} ${form.questionSource === 'bank' && form.startNow ? 'opacity-50' : ''}`}
+          <div className="sm:col-span-2 space-y-1">
+            <span className={`block text-[11px] font-bold uppercase ${muted}`}>Seconds / question</span>
+            <TimerPicker
+              value={form.timePerQuestionSeconds}
+              onChange={(val) => setForm((f) => ({ ...f, timePerQuestionSeconds: val }))}
+              isDark={isDark}
+              input={input}
+              muted={muted}
             />
-          </label>
-          <label className="space-y-1">
-            <span className={`text-[11px] font-bold uppercase ${muted}`}>Ends at (optional)</span>
-            <input
-              type="datetime-local"
-              value={form.endAt}
-              onChange={(e) => setForm({ ...form, endAt: e.target.value })}
-              className={`w-full px-3 py-2.5 rounded-xl border text-sm ${input}`}
-            />
-          </label>
-          {form.questionSource === 'bank' && (
-            <label className="sm:col-span-2 flex items-center gap-2 text-sm cursor-pointer self-end pb-2.5">
-              <input
-                type="checkbox"
-                checked={form.startNow}
-                onChange={(e) => setForm({ ...form, startNow: e.target.checked })}
-                className="w-4 h-4 accent-blue-600"
-              />
-              <span>Start immediately</span>
-            </label>
-          )}
+          </div>
         </div>
         <div className={`p-3 rounded-xl border space-y-2 ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
           <div className={`text-[11px] font-bold uppercase flex items-center gap-1.5 ${muted}`}>
@@ -872,7 +830,6 @@ export default function QuizzesManager({ isDark = true }) {
             onChange={(audience) => setForm((f) => ({ ...f, audience }))}
             participants={participants}
             isDark={isDark}
-            input={input}
             muted={muted}
             scopedDepartments={scopedDepartments}
             scopedSemesters={scopedSemesters}
@@ -899,7 +856,7 @@ export default function QuizzesManager({ isDark = true }) {
           </label>
         </div>
         <p className={`text-[11px] ${muted}`}>
-          Questions are picked at random from the question bank, spread evenly across your active subjects. Without an end time the quiz stays live until you stop it.
+          Questions are picked at random from the question bank, spread evenly across your active subjects. Use Start now and Stop on each quiz card to control when students can join.
         </p>
         {breakdown && (
           <div className={`p-3 rounded-xl border text-xs ${isDark ? 'border-rose-500/30 bg-rose-500/5' : 'border-rose-200 bg-rose-50'}`}>
@@ -1043,9 +1000,11 @@ export default function QuizzesManager({ isDark = true }) {
                         )}
                       </div>
                       <div className={`text-xs flex flex-wrap gap-x-4 gap-y-1 ${muted}`}>
-                        <span className="flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> Start: {formatWhen(quiz.startAt)}</span>
-                        <span>End: {quiz.endAt ? formatWhen(quiz.endAt) : 'until stopped'}</span>
-                        <span>{quiz.questionCount} questions • {quiz.timePerQuestionSeconds}s each</span>
+                        {quiz.startAt && (
+                          <span className="flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> Start: {formatWhen(quiz.startAt)}</span>
+                        )}
+                        {quiz.endAt && <span>End: {formatWhen(quiz.endAt)}</span>}
+                        <span className="flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> {quiz.questionCount} questions • {quiz.timePerQuestionSeconds}s each</span>
                         <span className="flex items-center gap-1">
                           <Users className="w-3.5 h-3.5" />
                           {quiz.stats?.studentsFinished || 0} finished
@@ -1141,6 +1100,7 @@ export default function QuizzesManager({ isDark = true }) {
                           title: quiz.title,
                           startAt: toLocalInput(quiz.startAt),
                           endAt: toLocalInput(quiz.endAt),
+                          timePerQuestionSeconds: quiz.timePerQuestionSeconds || 15,
                           audience: audienceToForm(quiz.audience),
                           shuffleQuestions: quiz.shuffleQuestions !== false,
                           shuffleOptions: quiz.shuffleOptions === true,
@@ -1162,7 +1122,7 @@ export default function QuizzesManager({ isDark = true }) {
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <input
                         type="text"
                         value={editing.title}
@@ -1170,19 +1130,12 @@ export default function QuizzesManager({ isDark = true }) {
                         className={`px-3 py-2 rounded-xl border text-sm ${input}`}
                         placeholder="Title"
                       />
-                      <input
-                        type="datetime-local"
-                        value={editing.startAt}
-                        onChange={(e) => setEditing({ ...editing, startAt: e.target.value })}
-                        className={`px-3 py-2 rounded-xl border text-sm ${input}`}
-                        title="Starts at"
-                      />
-                      <input
-                        type="datetime-local"
-                        value={editing.endAt}
-                        onChange={(e) => setEditing({ ...editing, endAt: e.target.value })}
-                        className={`px-3 py-2 rounded-xl border text-sm ${input}`}
-                        title="Ends at (empty = until stopped)"
+                      <TimerPicker
+                        value={editing.timePerQuestionSeconds}
+                        onChange={(val) => setEditing((ed) => ({ ...ed, timePerQuestionSeconds: val }))}
+                        isDark={isDark}
+                        input={input}
+                        muted={muted}
                       />
                     </div>
                     <div className={`p-3 rounded-xl border space-y-2 ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
@@ -1194,7 +1147,6 @@ export default function QuizzesManager({ isDark = true }) {
                         onChange={(audience) => setEditing((ed) => ({ ...ed, audience }))}
                         participants={participants}
                         isDark={isDark}
-                        input={input}
                         muted={muted}
                         scopedDepartments={scopedDepartments}
                         scopedSemesters={scopedSemesters}
