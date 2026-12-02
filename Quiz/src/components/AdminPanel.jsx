@@ -2514,7 +2514,6 @@ export default function AdminPanel({
     { id: 'schedule', group: 'Competition', label: 'Quizzes & Schedule', icon: CalendarClock, badge: null },
     { id: 'questions', group: 'Competition', label: 'Question Bank', icon: FileSpreadsheet, badge: `${(questions || []).length}` },
     { id: 'subjects', group: 'Competition', label: 'Subjects', icon: BookOpen, badge: `${(subjects || []).length}` },
-    { id: 'teams', group: 'Competition', label: 'Teams Roster', icon: Users, badge: null },
     {
       id: 'registrations',
       group: 'Participants',
@@ -2523,9 +2522,6 @@ export default function AdminPanel({
       badge: effectivePendingCount > 0 ? `${effectivePendingCount}` : `${uniqueParticipants.length}`,
       badgeAlert: effectivePendingCount > 0,
     },
-    { id: 'results', group: 'Participants', label: 'Quiz Results', icon: Award, badge: null },
-    { id: 'retake', group: 'Participants', label: 'Retake Access', icon: KeyRound, badge: null },
-    { id: 'announcements', group: 'Participants', label: 'Announcements', icon: Sparkles, badge: null },
     { id: 'encryptedVault', group: 'Security & Settings', label: 'Encrypted Vault', icon: Lock, badge: null },
     { id: 'audit', group: 'Security & Settings', label: 'Audit Logs', icon: ShieldCheck, badge: null },
     { id: 'general', group: 'Security & Settings', label: 'General & Campus', icon: Building2, badge: null },
