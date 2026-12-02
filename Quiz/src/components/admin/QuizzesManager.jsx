@@ -203,15 +203,31 @@ function AudiencePicker({
 }
 
 const TIMER_PRESETS = [10, 15, 20, 25, 30];
+const QUIZ_DURATION_PRESETS = [10, 15, 20, 30, 45, 60];
 
-/** Preset + custom seconds-per-question selector for quiz creation and editing. */
-function TimerPicker({ value, onChange, isDark, input, muted }) {
+/** Preset + custom timer selector (seconds per question or total quiz minutes). */
+function TimerPicker({
+  value,
+  onChange,
+  isDark,
+  input,
+  muted,
+  presets = TIMER_PRESETS,
+  shortUnit = 's',
+  longUnit = 'sec',
+  min = 5,
+  max = 300,
+  allowAuto = false,
+  ariaLabel = 'Custom seconds per question',
+}) {
   const numVal = Number(value);
-  const [customMode, setCustomMode] = useState(() => Boolean(numVal) && !TIMER_PRESETS.includes(numVal));
+  const [customMode, setCustomMode] = useState(
+    () => Boolean(numVal) && !presets.includes(numVal) && !(allowAuto && numVal === 0)
+  );
 
   useEffect(() => {
-    if (numVal && !TIMER_PRESETS.includes(numVal)) setCustomMode(true);
-  }, [numVal]);
+    if (numVal && !presets.includes(numVal)) setCustomMode(true);
+  }, [numVal, presets]);
 
   const chipCls = (active) =>
     `px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
@@ -224,19 +240,31 @@ function TimerPicker({ value, onChange, isDark, input, muted }) {
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      {TIMER_PRESETS.map((sec) => {
-        const active = !customMode && numVal === sec;
+      {allowAuto && (
+        <button
+          type="button"
+          onClick={() => {
+            setCustomMode(false);
+            onChange(0);
+          }}
+          className={chipCls(!customMode && numVal === 0)}
+        >
+          Auto
+        </button>
+      )}
+      {presets.map((val) => {
+        const active = !customMode && numVal === val;
         return (
           <button
-            key={sec}
+            key={val}
             type="button"
             onClick={() => {
               setCustomMode(false);
-              onChange(sec);
+              onChange(val);
             }}
             className={chipCls(active)}
           >
-            {sec}s
+            {val}{shortUnit}
           </button>
         );
       })}
@@ -251,16 +279,16 @@ function TimerPicker({ value, onChange, isDark, input, muted }) {
         <div className="flex items-center gap-1.5">
           <input
             type="number"
-            min={5}
-            max={300}
+            min={min}
+            max={max}
             required
-            placeholder="Sec"
+            placeholder={longUnit}
             value={value}
             onChange={(e) => onChange(e.target.value)}
-            aria-label="Custom seconds per question"
+            aria-label={ariaLabel}
             className={`w-24 px-2.5 py-2 rounded-xl border text-xs font-semibold ${input}`}
           />
-          <span className={`text-xs font-semibold ${muted}`}>sec</span>
+          <span className={`text-xs font-semibold ${muted}`}>{longUnit}</span>
         </div>
       )}
     </div>
@@ -303,6 +331,7 @@ export default function QuizzesManager({ isDark = true }) {
     difficulty: 'All',
     questionCount: 14,
     timePerQuestionSeconds: 15,
+    durationMinutes: 15,
     audience: defaultAudience,
     shuffleQuestions: true,
     shuffleOptions: true,
@@ -421,6 +450,7 @@ export default function QuizzesManager({ isDark = true }) {
       startAt: null,
       endAt: null,
       timePerQuestionSeconds: perQ,
+      durationMinutes: Math.max(0, Math.min(600, Math.round(Number(form.durationMinutes) || 0))),
       audience: audienceFromForm(form.audience),
       shuffleQuestions: form.shuffleQuestions,
       shuffleOptions: form.shuffleOptions,
@@ -820,6 +850,23 @@ export default function QuizzesManager({ isDark = true }) {
               muted={muted}
             />
           </div>
+          <div className="sm:col-span-2 space-y-1">
+            <span className={`block text-[11px] font-bold uppercase ${muted}`}>Total Quiz Time (Minutes)</span>
+            <TimerPicker
+              value={form.durationMinutes}
+              onChange={(val) => setForm((f) => ({ ...f, durationMinutes: val }))}
+              isDark={isDark}
+              input={input}
+              muted={muted}
+              presets={QUIZ_DURATION_PRESETS}
+              shortUnit="m"
+              longUnit="min"
+              min={1}
+              max={600}
+              allowAuto
+              ariaLabel="Custom total quiz time in minutes"
+            />
+          </div>
         </div>
         <div className={`p-3 rounded-xl border space-y-2 ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
           <div className={`text-[11px] font-bold uppercase flex items-center gap-1.5 ${muted}`}>
@@ -1004,7 +1051,7 @@ export default function QuizzesManager({ isDark = true }) {
                           <span className="flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> Start: {formatWhen(quiz.startAt)}</span>
                         )}
                         {quiz.endAt && <span>End: {formatWhen(quiz.endAt)}</span>}
-                        <span className="flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> {quiz.questionCount} questions • {quiz.timePerQuestionSeconds}s each</span>
+                        <span className="flex items-center gap-1"><Clock className="w-3.5 h-3.5" /> {quiz.questionCount} questions • {quiz.timePerQuestionSeconds}s each{Number(quiz.durationMinutes) > 0 ? ` • ${quiz.durationMinutes} min total` : ''}</span>
                         <span className="flex items-center gap-1">
                           <Users className="w-3.5 h-3.5" />
                           {quiz.stats?.studentsFinished || 0} finished

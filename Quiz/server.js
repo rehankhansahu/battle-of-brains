@@ -5696,7 +5696,7 @@ app.get('/api/admin/quizzes', requirePermission('manage_quiz', 'manage_retakes',
 app.post('/api/admin/quizzes', requirePermission('manage_quiz'), async (req, res) => {
   const {
     title, questionCount, plannedQuestionCount, questionSource: rawSource,
-    startAt, endAt, timePerQuestionSeconds, subject, questionSet, topic, topics: rawTopics, difficulty,
+    startAt, endAt, timePerQuestionSeconds, durationMinutes, subject, questionSet, topic, topics: rawTopics, difficulty,
     audience: audienceInput, shuffleQuestions, shuffleOptions,
   } = req.body || {};
   const cleanTitle = String(title || '').trim().slice(0, 150);
@@ -5709,8 +5709,12 @@ app.post('/api/admin/quizzes', requirePermission('manage_quiz'), async (req, res
   }
 
   const start = parseQuizDate(startAt);
-  const end = parseQuizDate(endAt);
+  let end = parseQuizDate(endAt);
   if (start === undefined || end === undefined) return res.status(400).json({ error: 'Invalid start or end date/time.' });
+  const totalMins = Math.max(0, Math.min(600, Math.round(Number(durationMinutes) || 0)));
+  if (start && !end && totalMins > 0) {
+    end = new Date(new Date(start).getTime() + totalMins * 60 * 1000).toISOString();
+  }
   if (start && end && new Date(end) <= new Date(start)) {
     return res.status(400).json({ error: 'End time must be after the start time.' });
   }
@@ -5759,6 +5763,7 @@ app.post('/api/admin/quizzes', requirePermission('manage_quiz'), async (req, res
       questionsImportedAt: null,
       status: 'scheduled',
       timePerQuestionSeconds: perQ,
+      durationMinutes: totalMins,
       audience: finalAudience,
       shuffleQuestions: shuffleQuestions !== false,
       shuffleOptions: shuffleOptions !== false,
@@ -5866,6 +5871,7 @@ app.post('/api/admin/quizzes', requirePermission('manage_quiz'), async (req, res
     endAt: end,
     status: 'scheduled',
     timePerQuestionSeconds: perQ,
+    durationMinutes: totalMins,
     audience: finalAudience,
     shuffleQuestions: shuffleQuestions !== false,
     shuffleOptions: shuffleOptions !== false,
@@ -5963,6 +5969,9 @@ app.post('/api/admin/quizzes/:id/start', requirePermission('manage_quiz'), async
   quiz.status = 'live';
   if (!quiz.startAt || new Date(quiz.startAt).getTime() > Date.now()) quiz.startAt = nowIso;
   if (quiz.endAt && new Date(quiz.endAt).getTime() <= Date.now()) quiz.endAt = null;
+  if (!quiz.endAt && Number(quiz.durationMinutes) > 0) {
+    quiz.endAt = new Date(Date.now() + Number(quiz.durationMinutes) * 60 * 1000).toISOString();
+  }
   quiz.updatedAt = nowIso;
   lastQuizzesWriteAt = Date.now();
   await syncQuizzesToSupabase(db.quizzes);
@@ -6149,6 +6158,9 @@ async function handleQuizImportQuestions(req, res, { startImmediately }) {
     quiz.status = 'live';
     if (!quiz.startAt || new Date(quiz.startAt).getTime() > nowMs) {
       quiz.startAt = nowIso;
+    }
+    if (!quiz.endAt && Number(quiz.durationMinutes) > 0) {
+      quiz.endAt = new Date(nowMs + Number(quiz.durationMinutes) * 60 * 1000).toISOString();
     }
   } else {
     quiz.status = 'scheduled';
