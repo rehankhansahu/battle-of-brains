@@ -37,9 +37,9 @@ export default function Hero({
       detail: 'Server-verified grading & live scores',
     },
     {
-      value: 'AI',
-      label: 'Smart Practice',
-      detail: 'Custom BYOK quiz prep in Student Portal',
+      value: '7-Digit',
+      label: 'Reset Key',
+      detail: 'Instant password & quiz recovery',
     },
   ];
   const handleLoginClick = onOpenLogin || onOpenStudentPortal;
@@ -322,7 +322,7 @@ export default function Hero({
                         : 'bg-[#15284a] hover:bg-[#1b3461] border-[#2c4a7c] text-white'
                     }`}
                   >
-                    <span>Open Student Portal & AI Practice</span>
+                    <span>Open Student Portal</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 )}

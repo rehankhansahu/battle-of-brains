@@ -738,10 +738,10 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
             <span>Battle of Brains 2026 • Registration Portal</span>
           </div>
           <h2 className="text-3xl sm:text-4xl lg:text-5xl font-heading font-black text-white mb-3">
-            Student Registration & <span className="text-[#3b82f6]">Team Formation</span>
+            Individual <span className="text-[#3b82f6]">Student Registration</span>
           </h2>
           <p className="text-slate-300 text-sm sm:text-base max-w-2xl mx-auto">
-            Participate individually or form a 2 to 3 member team. Each student receives an individual account and secure login credentials.
+            Register as an individual contestant to receive your account, 7-digit recovery key, and secure login credentials.
           </p>
 
           {/* Live Capacity Indicator */}
@@ -800,19 +800,6 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
             >
               <User className="w-4 h-4" />
               <span>Register Individually</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setMainMode('team')}
-              className={`flex-1 py-3 px-3 rounded-xl font-heading font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                mainMode === 'team'
-                  ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/40'
-                  : 'text-slate-400 hover:text-white hover:bg-white/5'
-              }`}
-            >
-              <Users className="w-4 h-4" />
-              <span>Create / Join a Team</span>
             </button>
 
             <button
