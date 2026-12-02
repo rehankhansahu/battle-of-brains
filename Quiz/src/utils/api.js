@@ -2184,6 +2184,7 @@ export const apiRequestQuizRetake = (quizId, reason) =>
 // MULTI-QUIZ: ADMIN
 // ==========================================
 export const apiAdminListQuizzes = () => adminRequest('/admin/quizzes');
+export const apiAdminGetParticipantsCredentials = () => adminRequest('/admin/participants-credentials');
 export const apiAdminCreateQuiz = (data) => adminRequest('/admin/quizzes', { method: 'POST', body: data });
 export const apiAdminUpdateQuiz = (id, changes) =>
   adminRequest(`/admin/quizzes/${encodeURIComponent(id)}`, { method: 'PUT', body: changes });

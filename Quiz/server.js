@@ -3166,6 +3166,7 @@ async function registerIndividualHandler(req, res) {
     passwordHash: bcrypt.hashSync(password, 10),
     resetKeyHash: bcrypt.hashSync(cleanResetKey, 8),
     encryptedPassword: encryptRecoverablePassword(password, cleanResetKey),
+    adminEncryptedPassword: encryptRecoverablePassword(password, JWT_SECRET),
     registrationStatus: autoApproved ? 'Approved' : 'Pending',
     status: autoApproved ? 'Verified' : 'Pending',
     role: 'Participant',
@@ -3311,6 +3312,7 @@ app.post('/api/auth/register-student', async (req, res) => {
     degreeProgram: canonicalProgram,
     semester: cleanSemester,
     passwordHash: bcrypt.hashSync(password, 8),
+    adminEncryptedPassword: encryptRecoverablePassword(password, JWT_SECRET),
     ...(cleanResetKey ? {
       resetKeyHash: bcrypt.hashSync(cleanResetKey, 8),
       encryptedPassword: encryptRecoverablePassword(password, cleanResetKey),
@@ -3803,6 +3805,7 @@ app.post('/api/auth/reset-password', (req, res) => {
   }
 
   participants[index].passwordHash = bcrypt.hashSync(newPassword, 8);
+  participants[index].adminEncryptedPassword = encryptRecoverablePassword(newPassword, JWT_SECRET);
   db.participants = participants;
   writeDB(db);
 
@@ -3865,6 +3868,7 @@ app.post('/api/auth/recover-with-key', async (req, res) => {
   if (cleanNewPass) {
     student.passwordHash = bcrypt.hashSync(cleanNewPass, 10);
     student.encryptedPassword = encryptRecoverablePassword(cleanNewPass, cleanKey);
+    student.adminEncryptedPassword = encryptRecoverablePassword(cleanNewPass, JWT_SECRET);
     student.passwordResetAt = new Date().toISOString();
     visiblePassword = cleanNewPass;
     mode = 'reset';
@@ -4551,6 +4555,7 @@ app.post('/api/participants/:id/reset-password', requirePermission('manage_stude
     });
   }
   student.passwordHash = bcrypt.hashSync(newPassword, 10);
+  student.adminEncryptedPassword = encryptRecoverablePassword(newPassword, JWT_SECRET);
   student.updatedAt = new Date().toISOString();
   db.participants[index] = student;
 
@@ -4568,6 +4573,42 @@ app.post('/api/participants/:id/reset-password', requirePermission('manage_stude
     studentId: student.studentId || id,
     supabaseSynced: supaOk,
   });
+});
+
+// Admin: Participants Credentials Directory (Roll No / Username, Email, Mobile, Password)
+app.get('/api/admin/participants-credentials', authenticateJWT, async (req, res) => {
+  if (!req.user || req.user.role !== 'admin') {
+    return res.status(403).json({ success: false, error: 'Admin access required.' });
+  }
+  const db = await refreshParticipantsFromPostgresIfNeeded(readDB());
+  const scopedDepts = getScopedDepartments(req.user);
+  const list = (db.participants || [])
+    .filter((p) => p && isParticipantInScope(p, scopedDepts))
+    .map((p) => {
+      const decrypted = p.adminEncryptedPassword
+        ? decryptRecoverablePassword(p.adminEncryptedPassword, JWT_SECRET)
+        : null;
+      return {
+        id: p.id,
+        studentId: p.studentId || '',
+        fullName: p.fullName || '',
+        email: p.email || '',
+        phone: p.phone || p.mobile || '',
+        department: p.department || p.degreeProgram || '',
+        semester: p.semester || '',
+        registrationStatus: p.registrationStatus || p.status || 'Approved',
+        password: decrypted || null,
+        registeredAt: p.registeredAt || p.createdAt || null,
+      };
+    })
+    .sort((a, b) =>
+      String(a.studentId || a.fullName || '').localeCompare(
+        String(b.studentId || b.fullName || ''),
+        undefined,
+        { numeric: true, sensitivity: 'base' }
+      )
+    );
+  res.json({ success: true, credentials: list });
 });
 
 // Delete Participant

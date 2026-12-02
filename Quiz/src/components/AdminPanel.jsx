@@ -144,7 +144,7 @@ import ResultsManagement from './admin/ResultsManagement';
 import AnnouncementsManager from './admin/AnnouncementsManager';
 import AuditLogsViewer from './admin/AuditLogsViewer';
 import AiGenerateModal from './admin/AiGenerateModal';
-import EncryptedVaultManager from './admin/EncryptedVaultManager';
+import ParticipantsCredentialsManager from './admin/ParticipantsCredentialsManager';
 import RetakePermissionsManager from './admin/RetakePermissionsManager';
 import SubAdminManager from './admin/SubAdminManager';
 import QuizzesManager from './admin/QuizzesManager';
@@ -184,7 +184,7 @@ export default function AdminPanel({
     results: null,
     retake: ['manage_retakes'],
     announcements: ['manage_announcements'],
-    encryptedVault: ['manage_documents'],
+    credentials: ['manage_students'],
     audit: ['view_audit_logs'],
     general: ['manage_settings'],
     rules: ['manage_settings'],
@@ -2541,7 +2541,7 @@ export default function AdminPanel({
       badge: effectivePendingCount > 0 ? `${effectivePendingCount}` : `${uniqueParticipants.length}`,
       badgeAlert: effectivePendingCount > 0,
     },
-    { id: 'encryptedVault', group: 'Security & Settings', label: 'Encrypted Vault', icon: Lock, badge: null },
+    { id: 'credentials', group: 'Security & Settings', label: 'Participants Credentials', icon: KeyRound, badge: `${uniqueParticipants.length}` },
     { id: 'security', group: 'Security & Settings', label: 'Admin Account & Password', icon: KeyRound, badge: null },
   ].filter((tab) => isTabAllowed(tab.id));
 
@@ -5574,8 +5574,8 @@ export default function AdminPanel({
             <AnnouncementsManager isDark={isDark} />
           )}
 
-          {activeTab === 'encryptedVault' && (
-            <EncryptedVaultManager isDark={isDark} />
+          {activeTab === 'credentials' && (
+            <ParticipantsCredentialsManager isDark={isDark} />
           )}
 
           {activeTab === 'audit' && (
