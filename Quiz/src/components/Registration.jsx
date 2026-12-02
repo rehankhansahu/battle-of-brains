@@ -42,7 +42,7 @@ import {
   setStudentAuthToken 
 } from '../utils/api';
 
-export default function Registration({ onParticipantRegistered, onOpenStudentPortal }) {
+export default function Registration({ onParticipantRegistered, onOpenStudentPortal, isReadOnly = false, liveQuizTitle = '' }) {
   // Top-level Registration Mode: 'individual' or 'team'
   const [mainMode, setMainMode] = useState('individual'); // 'individual' | 'team'
   
@@ -768,6 +768,17 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
           </div>
         </div>
 
+        {isReadOnly && (
+          <div className="mb-8 p-6 rounded-3xl bg-amber-950/70 border-2 border-amber-500/50 text-center space-y-2 shadow-2xl">
+            <h3 className="text-lg sm:text-xl font-heading font-black text-amber-200">
+              Live Quiz in Progress — Read-Only Mode
+            </h3>
+            <p className="text-xs sm:text-sm text-amber-200/90 max-w-xl mx-auto">
+              {liveQuizTitle ? `"${liveQuizTitle}" is currently live.` : 'A quiz is currently live.'} New registrations are paused until the quiz ends. Already registered students can log in to Student Portal to take the quiz.
+            </p>
+          </div>
+        )}
+
         {(regCapacity.isFull || !regCapacity.registrationOpen) && (
           <div className="mb-8 p-6 rounded-3xl bg-rose-950/70 border-2 border-rose-500/50 text-center space-y-2 shadow-2xl">
             <h3 className="text-lg sm:text-xl font-heading font-black text-rose-200">
@@ -1136,10 +1147,12 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
 
                 <button
                   type="submit"
-                  disabled={isIndivSubmitting || regCapacity.isFull || !regCapacity.registrationOpen}
+                  disabled={isReadOnly || isIndivSubmitting || regCapacity.isFull || !regCapacity.registrationOpen}
                   className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-9 py-3.5 rounded-xl bg-[#2563eb] hover:bg-blue-600 text-white font-heading font-bold text-sm shadow-xl hover:shadow-blue-500/30 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {regCapacity.isFull ? (
+                  {isReadOnly ? (
+                    <span>Read-Only Mode (Quiz Live)</span>
+                  ) : regCapacity.isFull ? (
                     <span>Registration Limit Full ({regCapacity.registeredCount}/{regCapacity.maxParticipants})</span>
                   ) : !regCapacity.registrationOpen ? (
                     <span>Registrations Closed</span>

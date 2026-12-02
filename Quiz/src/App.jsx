@@ -90,6 +90,7 @@ export default function App() {
   const [rounds, setRounds] = useState(() => getStoredRounds());
   const [rules, setRules] = useState(() => getStoredRules());
   const [participants, setParticipants] = useState(() => getStoredParticipants());
+  const [liveQuizLock, setLiveQuizLock] = useState({ active: false, title: '' });
 
   // Synchronize with Central Server Database (Multi-user real-time support)
   useEffect(() => {
@@ -109,6 +110,10 @@ export default function App() {
           if (compData.subjects) setSubjects(compData.subjects);
           if (compData.rounds) setRounds(compData.rounds);
           if (compData.rules) setRules(compData.rules);
+          setLiveQuizLock({
+            active: Boolean(compData.hasLiveQuiz),
+            title: compData.liveQuizTitle || '',
+          });
         }
         if (candidates && Array.isArray(candidates)) {
           setParticipants(candidates);
@@ -120,7 +125,7 @@ export default function App() {
 
     fetchCentralData();
     // Poll every 30 seconds to keep all devices up-to-date without overloading serverless APIs
-    const interval = setInterval(fetchCentralData, 30000);
+    const interval = setInterval(fetchCentralData, 15000);
     return () => {
       isMounted = false;
       clearInterval(interval);
@@ -292,6 +297,13 @@ export default function App() {
 
       {/* Main Content Sections */}
       <main className="flex-1">
+        {liveQuizLock.active && !isStudentPortalOpen && !isAdminOpen && (
+          <div className="bg-amber-500/15 border-b border-amber-500/40 px-4 py-2.5 text-center text-xs sm:text-sm font-heading font-bold text-amber-400">
+            <span>
+              Live Quiz in Progress{liveQuizLock.title ? ` (${liveQuizLock.title})` : ''} — Website is in Read-Only Mode until the quiz ends. Students can open Student Portal to take the quiz.
+            </span>
+          </div>
+        )}
         
         {/* Hero Section */}
         <Hero 
@@ -319,6 +331,8 @@ export default function App() {
         <Registration 
           onParticipantRegistered={handleParticipantRegistered}
           onOpenStudentPortal={handleOpenStudentPortal}
+          isReadOnly={liveQuizLock.active}
+          liveQuizTitle={liveQuizLock.title}
         />
 
         {/* Official Contact & FAQ Section */}

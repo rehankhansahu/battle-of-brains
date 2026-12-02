@@ -3282,6 +3282,13 @@ app.post('/api/auth/register-individual', async (req, res) => {
 });
 
 async function registerIndividualHandler(req, res) {
+  const liveDb = readDB();
+  if ((liveDb.quizzes || []).some((q) => getQuizState(q) === 'LIVE')) {
+    return res.status(423).json({
+      error: 'A live quiz is currently in progress. Website is in read-only mode until the quiz ends.',
+      readOnlyMode: true,
+    });
+  }
   const {
     fullName,
     studentId,
@@ -4203,6 +4210,7 @@ app.get('/api/competition', (req, res) => {
     : allSubjects.filter((s) => !s?.ownerSubAdminId);
 
   const cap = getRegistrationCapacity(db);
+  const liveQuizzes = (db.quizzes || []).filter((q) => getQuizState(q) === 'LIVE');
   res.json({
     details: {
       ...DEFAULT_DETAILS,
@@ -4211,6 +4219,8 @@ app.get('/api/competition', (req, res) => {
       registrationOpen: cap.registrationOpen,
       autoApproveRegistrations: isAutoApproveEnabled(db),
     },
+    hasLiveQuiz: liveQuizzes.length > 0,
+    liveQuizTitle: liveQuizzes[0]?.title || '',
     registrationCapacity: cap,
     subjects: visibleSubjects,
     rounds: db.rounds || DEFAULT_ROUNDS,

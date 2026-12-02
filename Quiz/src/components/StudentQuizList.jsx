@@ -153,18 +153,22 @@ export default function StudentQuizList({ onStartQuiz }) {
     }
     if (q.state === 'AWAITING_QUESTIONS') {
       return (
-        <div className="px-4 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold flex items-center gap-2">
-          <Hourglass className="w-4 h-4 animate-pulse shrink-0" />
-          <span>Starting shortly — the administrator is loading the questions</span>
+        <div className="px-4 py-2 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold flex items-center gap-2">
+          <Hourglass className="w-4 h-4 animate-pulse shrink-0 text-amber-600" />
+          <span>Be Ready! Admin is preparing questions — quiz will start shortly</span>
         </div>
       );
     }
     if (q.state === 'UPCOMING') {
       const startMs = q.startAt ? new Date(q.startAt).getTime() : null;
       return (
-        <div className="px-4 py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-bold flex items-center gap-2">
-          <Hourglass className="w-4 h-4" />
-          <span>{startMs ? `Opens in ${formatCountdown(startMs - serverNow)}` : 'Waiting for the admin to start it'}</span>
+        <div className="px-4 py-2 rounded-xl bg-amber-50 border border-amber-300 text-amber-900 text-xs font-bold flex items-center gap-2">
+          <Hourglass className="w-4 h-4 animate-pulse shrink-0 text-amber-600" />
+          <span>
+            {startMs
+              ? `Be Ready! Opens in ${formatCountdown(startMs - serverNow)}`
+              : 'Be Ready! Waiting for the admin to start the quiz'}
+          </span>
         </div>
       );
     }

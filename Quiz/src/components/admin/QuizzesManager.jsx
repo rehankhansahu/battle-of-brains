@@ -1122,7 +1122,7 @@ export default function QuizzesManager({ isDark = true }) {
                           onClick={() => runAction(quiz.id, () => apiAdminStartQuiz(quiz.id), `"${quiz.title}" is live now.`)}
                           className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
                         >
-                          <Play className="w-3.5 h-3.5" /> {quiz.state === 'ENDED' ? 'Re-open' : 'Start now'}
+                          <Play className="w-3.5 h-3.5" /> {quiz.state === 'ENDED' ? 'Re-open' : 'Start the Quiz'}
                         </button>
                       )}
                       {quiz.state === 'LIVE' && (
@@ -1435,7 +1435,7 @@ export default function QuizzesManager({ isDark = true }) {
                   {importModal.submitting
                     ? 'Importing…'
                     : importModal.mode === 'start'
-                      ? 'Import & Start now'
+                      ? 'Import & Start the Quiz'
                       : 'Import questions'}
                 </button>
               </div>
