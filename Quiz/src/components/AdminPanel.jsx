@@ -3267,33 +3267,11 @@ export default function AdminPanel({
                       </span>
                     </h1>
                     <p className={`text-xs mt-0.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                      Essential overview: quizzes, retake requests, templates, and live proctoring.
+                      Essential overview: quizzes, templates, and live proctoring.
                     </p>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {can('manage_retakes') && (
-                      <button
-                        type="button"
-                        onClick={() => setActiveTab('retake')}
-                        className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
-                          pendingRetakeRequests.length > 0
-                            ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-600 dark:text-amber-300'
-                            : isDark
-                              ? 'bg-indigo-500/15 hover:bg-indigo-500/25 border-indigo-500/30 text-indigo-300'
-                              : 'bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-700'
-                        }`}
-                      >
-                        <KeyRound className="w-3.5 h-3.5" />
-                        <span>Retake Requests</span>
-                        {pendingRetakeRequests.length > 0 && (
-                          <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono font-black bg-amber-500 text-white">
-                            {pendingRetakeRequests.length}
-                          </span>
-                        )}
-                      </button>
-                    )}
-
                     {can('manage_quiz') && (
                       <button
                         type="button"
