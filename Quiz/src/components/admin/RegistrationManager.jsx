@@ -675,53 +675,6 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
 
   return (
     <div className="space-y-6 animate-fadeIn">
-      
-      {/* View Switcher Tabs (Registrations | Semester Progression | Automated Emails) */}
-      <div className={`p-1.5 rounded-2xl border flex items-center gap-1.5 ${
-        isDark ? 'bg-slate-900/80 border-slate-800' : 'bg-slate-100 border-slate-200'
-      }`}>
-        <button
-          onClick={() => setActiveTab('registrations')}
-          className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-heading font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
-            activeTab === 'registrations'
-              ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
-              : isDark ? 'text-slate-400 hover:text-white hover:bg-white/5' : 'text-slate-600 hover:text-slate-900 hover:bg-white'
-          }`}
-        >
-          <Users className="w-4 h-4" />
-          <span>Active Registrations</span>
-          <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] bg-black/25">
-            {registrations.length}
-          </span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('cohorts')}
-          className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-heading font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
-            activeTab === 'cohorts'
-              ? 'bg-indigo-600 text-white shadow-md shadow-indigo-600/30'
-              : isDark ? 'text-slate-400 hover:text-white hover:bg-white/5' : 'text-slate-600 hover:text-slate-900 hover:bg-white'
-          }`}
-        >
-          <GraduationCap className="w-4 h-4" />
-          <span>Semester Cohorts & Progression</span>
-        </button>
-
-        <button
-          onClick={() => setActiveTab('outbox')}
-          className={`flex-1 py-2.5 px-4 rounded-xl text-xs font-heading font-bold transition-all flex items-center justify-center gap-2 cursor-pointer ${
-            activeTab === 'outbox'
-              ? 'bg-emerald-600 text-white shadow-md shadow-emerald-600/30'
-              : isDark ? 'text-slate-400 hover:text-white hover:bg-white/5' : 'text-slate-600 hover:text-slate-900 hover:bg-white'
-          }`}
-        >
-          <Inbox className="w-4 h-4" />
-          <span>Automated Email Outbox</span>
-          <span className="ml-1 px-2 py-0.5 rounded-full text-[10px] bg-black/25">
-            {outboxEmails.length}
-          </span>
-        </button>
-      </div>
 
       {statusMessage.text && (
         <div className={`p-3.5 rounded-xl text-xs flex items-center justify-between ${
