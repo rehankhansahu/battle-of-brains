@@ -706,7 +706,7 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
           </span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <label className="text-[11px] font-bold text-slate-400">Max Limit:</label>
+          <label className={`text-[11px] font-bold ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>Max Limit:</label>
           <input
             type="number"
             min="0"
@@ -720,22 +720,10 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
           <button
             type="button"
             disabled={savingLimit}
-            onClick={() => handleSaveCapacityLimit(regOpenFlag)}
-            className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+            onClick={() => handleSaveCapacityLimit(true)}
+            className="px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
           >
             {savingLimit ? 'Saving...' : 'Save Limit'}
-          </button>
-          <button
-            type="button"
-            disabled={savingLimit}
-            onClick={() => handleSaveCapacityLimit(!regOpenFlag)}
-            className={`px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer ${
-              regOpenFlag
-                ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/30'
-                : 'bg-rose-500/10 text-rose-500 border-rose-500/30'
-            }`}
-          >
-            {regOpenFlag ? 'Open' : 'Closed'}
           </button>
         </div>
       </div>
