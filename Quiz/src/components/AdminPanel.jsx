@@ -2523,11 +2523,6 @@ export default function AdminPanel({
       badgeAlert: effectivePendingCount > 0,
     },
     { id: 'encryptedVault', group: 'Security & Settings', label: 'Encrypted Vault', icon: Lock, badge: null },
-    { id: 'audit', group: 'Security & Settings', label: 'Audit Logs', icon: ShieldCheck, badge: null },
-    { id: 'general', group: 'Security & Settings', label: 'General & Campus', icon: Building2, badge: null },
-    { id: 'rules', group: 'Security & Settings', label: 'Rules & Penalties', icon: Scale, badge: null },
-    { id: 'aiProvider', group: 'Security & Settings', label: 'AI Provider', icon: Sparkles, badge: null },
-    { id: 'studentMenus', group: 'Security & Settings', label: 'Student Menus', icon: LayoutDashboard, badge: null },
     { id: 'security', group: 'Security & Settings', label: 'Admin Account & Password', icon: KeyRound, badge: null },
   ].filter((tab) => isTabAllowed(tab.id));
 
