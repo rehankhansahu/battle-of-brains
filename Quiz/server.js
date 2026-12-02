@@ -4580,7 +4580,7 @@ app.get('/api/admin/participants-credentials', authenticateJWT, async (req, res)
   if (!req.user || req.user.role !== 'admin') {
     return res.status(403).json({ success: false, error: 'Admin access required.' });
   }
-  const db = await refreshParticipantsFromPostgresIfNeeded(readDB());
+  const db = readDB();
   const scopedDepts = getScopedDepartments(req.user);
   const list = (db.participants || [])
     .filter((p) => p && isParticipantInScope(p, scopedDepts))
