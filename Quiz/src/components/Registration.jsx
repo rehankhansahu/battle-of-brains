@@ -36,6 +36,7 @@ import {
   apiAddTeamMemberDirect, 
   apiFinalizeTeam, 
   apiGetMyTeam,
+  apiGetCompetition,
   setStudentAuthToken 
 } from '../utils/api';
 
@@ -51,6 +52,36 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
   const [teamLoading, setTeamLoading] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [finalizeSuccess, setFinalizeSuccess] = useState('');
+
+  // Live registration capacity (e.g., max 50 students)
+  const [regCapacity, setRegCapacity] = useState({
+    maxParticipants: 50,
+    registeredCount: 0,
+    remaining: 50,
+    isFull: false,
+    isUnlimited: false,
+    registrationOpen: true,
+  });
+
+  const refreshCapacity = async () => {
+    try {
+      const comp = await apiGetCompetition();
+      if (comp && comp.registrationCapacity) {
+        setRegCapacity(comp.registrationCapacity);
+      }
+    } catch {}
+  };
+
+  useEffect(() => {
+    refreshCapacity();
+    const timer = setInterval(refreshCapacity, 20000);
+    const onParticipantsChanged = () => refreshCapacity();
+    window.addEventListener('bob_participants_updated', onParticipantsChanged);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('bob_participants_updated', onParticipantsChanged);
+    };
+  }, []);
 
   // -------------------------------------------------------------
   // 1. INDIVIDUAL REGISTRATION FORM STATE
@@ -281,12 +312,14 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
       const res = await apiRegisterIndividual(payload);
       if (!res.success) {
         setIndivServerError(res.error || 'Registration failed.');
+        refreshCapacity();
         setIsIndivSubmitting(false);
         return;
       }
 
       setSuccessIndividual(res.participant);
       fireCelebration();
+      refreshCapacity();
       onParticipantRegistered && onParticipantRegistered(res.participant);
 
       // Reset form
@@ -645,7 +678,43 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
           <p className="text-slate-300 text-sm sm:text-base max-w-2xl mx-auto">
             Participate individually or form a 2 to 3 member team. Each student receives an individual account and secure login credentials.
           </p>
+
+          {/* Live Capacity Indicator */}
+          <div className="mt-5 flex justify-center">
+            {regCapacity.isFull || !regCapacity.registrationOpen ? (
+              <div className="inline-flex items-center gap-2.5 px-5 py-2.5 rounded-2xl bg-rose-500/20 border-2 border-rose-500/50 text-rose-200 text-xs sm:text-sm font-heading font-black shadow-lg">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                <span>
+                  {!regCapacity.registrationOpen
+                    ? 'Registrations Closed by Administrator'
+                    : `Registration Limit Full (${regCapacity.registeredCount} / ${regCapacity.maxParticipants} Students)`}
+                </span>
+              </div>
+            ) : (
+              <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-mono font-bold">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span>
+                  {regCapacity.isUnlimited
+                    ? `Registered Students: ${regCapacity.registeredCount} (Unlimited)`
+                    : `Registered: ${regCapacity.registeredCount} / ${regCapacity.maxParticipants} • ${regCapacity.remaining} spots remaining`}
+                </span>
+              </div>
+            )}
+          </div>
         </div>
+
+        {(regCapacity.isFull || !regCapacity.registrationOpen) && (
+          <div className="mb-8 p-6 rounded-3xl bg-rose-950/70 border-2 border-rose-500/50 text-center space-y-2 shadow-2xl">
+            <h3 className="text-lg sm:text-xl font-heading font-black text-rose-200">
+              {!regCapacity.registrationOpen ? 'Registrations Are Currently Closed' : 'Registration Limit Full'}
+            </h3>
+            <p className="text-xs sm:text-sm text-rose-200/90 max-w-xl mx-auto">
+              {!regCapacity.registrationOpen
+                ? 'The administrator has closed new registrations for this event.'
+                : `Maximum limit of ${regCapacity.maxParticipants} students has been reached (${regCapacity.registeredCount}/${regCapacity.maxParticipants} registered). New registrations are no longer accepted.`}
+            </p>
+          </div>
+        )}
 
         {/* ============================================================== */}
         {/* PRIMARY MODE SELECTOR TABS: INDIVIDUAL vs TEAM FORMATION */}
@@ -970,10 +1039,14 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
 
                 <button
                   type="submit"
-                  disabled={isIndivSubmitting}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-9 py-3.5 rounded-xl bg-[#2563eb] hover:bg-blue-600 text-white font-heading font-bold text-sm shadow-xl hover:shadow-blue-500/30 transition-all cursor-pointer disabled:opacity-50"
+                  disabled={isIndivSubmitting || regCapacity.isFull || !regCapacity.registrationOpen}
+                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-9 py-3.5 rounded-xl bg-[#2563eb] hover:bg-blue-600 text-white font-heading font-bold text-sm shadow-xl hover:shadow-blue-500/30 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  {isIndivSubmitting ? (
+                  {regCapacity.isFull ? (
+                    <span>Registration Limit Full ({regCapacity.registeredCount}/{regCapacity.maxParticipants})</span>
+                  ) : !regCapacity.registrationOpen ? (
+                    <span>Registrations Closed</span>
+                  ) : isIndivSubmitting ? (
                     <span>{indivSlowHint ? 'Slow internet — still registering, please wait (do not press again)...' : 'Registering Account...'}</span>
                   ) : (
                     <>

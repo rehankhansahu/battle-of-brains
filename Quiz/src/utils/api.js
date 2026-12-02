@@ -337,12 +337,12 @@ export async function apiAdminLogin(username, passcode) {
     }
 
     if (!res) {
-      return { success: false, error: 'Connection timed out or internet is too slow. Please try again.' };
+      return { success: false, networkError: true, error: 'Connection timed out or internet is too slow. Please try again.' };
     }
 
-    return { success: false, error: 'Invalid administrator credentials. Passcode does not match.' };
+    return { success: false, error: 'Invalid administrator credentials. Username or password does not match.' };
   } catch (err) {
-    return { success: false, error: err.message || 'Unable to sign in. Please try again.' };
+    return { success: false, networkError: true, error: err.message || 'Unable to sign in. Please try again.' };
   }
 }
 
@@ -2559,6 +2559,20 @@ export async function apiPublishResults(isPublished) {
     return await safeJson(res);
   } catch (err) {
     return { success: false, error: err.message };
+  }
+}
+
+export async function apiGetResultsHistory() {
+  try {
+    const res = await fetch(`${API_BASE}/results/history`, {
+      headers: {
+        Authorization: `Bearer ${getAdminAuthToken()}`,
+      },
+    });
+    if (!res.ok) throw new Error('Failed to load quiz history.');
+    return await safeJson(res);
+  } catch (err) {
+    return { success: false, history: [], error: err.message };
   }
 }
 

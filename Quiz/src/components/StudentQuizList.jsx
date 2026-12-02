@@ -60,7 +60,7 @@ export default function StudentQuizList({ onStartQuiz }) {
 
   useEffect(() => {
     load();
-    const refresh = setInterval(() => load(true), 30000);
+    const refresh = setInterval(() => load(true), 10000);
     const onFocus = () => load(true);
     const onVis = () => { if (!document.hidden) load(true); };
     window.addEventListener('focus', onFocus);

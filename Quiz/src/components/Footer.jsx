@@ -83,7 +83,7 @@ export default function Footer({ onOpenAdmin, onOpenStudentPortal, subjects = []
               <li><a href="#about" className="hover:text-blue-600 hover:translate-x-1 inline-block transition-all">About Championship</a></li>
               <li><a href="#subjects" className="hover:text-blue-600 hover:translate-x-1 inline-block transition-all">Active Subjects</a></li>
               <li><a href="#register" className="hover:text-blue-600 hover:translate-x-1 inline-block transition-all">Individual Registration</a></li>
-              <li><a href="#contact" className="hover:text-blue-600 hover:translate-x-1 inline-block transition-all">Contact & Support</a></li>
+              <li><a href="#contact" className="hover:text-blue-600 hover:translate-x-1 inline-block transition-all">Contact</a></li>
             </ul>
           </div>
 
@@ -104,10 +104,10 @@ export default function Footer({ onOpenAdmin, onOpenStudentPortal, subjects = []
             </ul>
           </div>
 
-          {/* Column 4: Secretariat Desk & Portals */}
+          {/* Column 4: Contact & Portals */}
           <div className="lg:col-span-3 space-y-3">
             <h4 className="font-heading font-black text-xs text-blue-900 uppercase tracking-wider">
-              Secretariat & Portals
+              Contact &amp; Portal
             </h4>
             <div className="space-y-2 text-xs text-slate-700 font-medium">
               <div className="flex items-start gap-2">

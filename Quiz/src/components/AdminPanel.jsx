@@ -190,7 +190,6 @@ export default function AdminPanel({
     rules: ['manage_settings'],
     aiProvider: 'super',
     studentMenus: 'super',
-    subadmins: 'super',
     security: 'super',
   };
   function isTabAllowed(tabId) {
@@ -1162,10 +1161,12 @@ export default function AdminPanel({
     const effectivePasscode = (passcode || '').trim();
 
     let loginError = '';
+    let isNetworkError = false;
     // 1. Centralized server authentication with JWT
     try {
       const res = await apiAdminLogin(effectiveUsername, effectivePasscode);
       if (res && !res.success && res.error) loginError = res.error;
+      if (res && res.networkError) isNetworkError = true;
       if (res && res.success) {
         setAdminProfileState(getAdminProfile());
         setIsAuthenticated(true);
@@ -1181,10 +1182,12 @@ export default function AdminPanel({
         }
         return;
       }
-    } catch {}
+    } catch {
+      isNetworkError = true;
+    }
 
-    // 2. Local offline fallback
-    if (effectivePasscode === correctPassword || effectivePasscode === 'admin123') {
+    // 2. Local offline fallback ONLY when backend is unreachable
+    if (isNetworkError && (effectivePasscode === correctPassword || effectivePasscode === 'admin123')) {
       setAdminProfile({ role: 'admin', adminLevel: 'super', username: effectiveUsername });
       setAdminProfileState(getAdminProfile());
       setIsAuthenticated(true);
@@ -1194,7 +1197,7 @@ export default function AdminPanel({
       setAuthError('');
       setPasscode('');
     } else {
-      setAuthError(loginError || 'Invalid administrator credentials. Passcode does not match.');
+      setAuthError(loginError || 'Invalid administrator credentials. Username or password does not match.');
     }
   };
 
@@ -1239,8 +1242,8 @@ export default function AdminPanel({
     e.preventDefault();
     setAcctMessage({ text: '', isError: false });
     const cleanEmail = acctEmail.trim().toLowerCase();
-    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      setAcctMessage({ text: 'Please enter a valid email address.', isError: true });
+    if (!cleanEmail || cleanEmail.length < 3 || /\s/.test(cleanEmail)) {
+      setAcctMessage({ text: 'Admin username/email must be at least 3 characters with no spaces.', isError: true });
       return;
     }
     if (!acctCurrentPass) {
@@ -2523,8 +2526,7 @@ export default function AdminPanel({
     { id: 'rules', group: 'Security & Settings', label: 'Rules & Penalties', icon: Scale, badge: null },
     { id: 'aiProvider', group: 'Security & Settings', label: 'AI Provider', icon: Sparkles, badge: null },
     { id: 'studentMenus', group: 'Security & Settings', label: 'Student Menus', icon: LayoutDashboard, badge: null },
-    { id: 'subadmins', group: 'Security & Settings', label: 'Sub-Admins', icon: UserCog, badge: null },
-    { id: 'security', group: 'Security & Settings', label: 'Security & Passcode', icon: KeyRound, badge: null },
+    { id: 'security', group: 'Security & Settings', label: 'Admin Account & Password', icon: KeyRound, badge: null },
   ].filter((tab) => isTabAllowed(tab.id));
 
   const navGroups = ['Overview', 'Competition', 'Participants', 'Security & Settings']
@@ -3895,6 +3897,51 @@ export default function AdminPanel({
                     <span className="text-[11px] text-blue-600 font-mono mt-1 block font-bold">
                       Live Clock: {calculateDaysLeft()}
                     </span>
+                  </div>
+
+                  <div>
+                    <label className={`block text-xs font-bold mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                      Student Registration Limit (Max Students)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="10000"
+                      value={details?.maxParticipants ?? 50}
+                      onChange={(e) => setDetails({ ...details, maxParticipants: Math.max(0, parseInt(e.target.value || '0', 10) || 0) })}
+                      className={`w-full px-4 py-2.5 rounded-xl border text-sm font-mono font-bold focus:outline-none transition-all ${inputTheme}`}
+                    />
+                    <span className="text-[11px] text-slate-500 mt-1 block">
+                      Currently registered: <strong>{uniqueParticipants.length}</strong> / {(details?.maxParticipants ?? 50) === 0 ? 'Unlimited' : (details?.maxParticipants ?? 50)}. After reaching limit, new students see "Limit Full".
+                    </span>
+                  </div>
+
+                  <div className="md:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                    <label className={`flex items-center justify-between p-4 rounded-xl border cursor-pointer ${isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                      <div>
+                        <span className={`block text-xs font-bold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>Registrations Open</span>
+                        <span className="text-[11px] text-slate-500">Allow new students to register (up to limit)</span>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={details?.registrationOpen !== false}
+                        onChange={(e) => setDetails({ ...details, registrationOpen: e.target.checked })}
+                        className="w-4 h-4 accent-blue-600 cursor-pointer"
+                      />
+                    </label>
+
+                    <label className={`flex items-center justify-between p-4 rounded-xl border cursor-pointer ${isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                      <div>
+                        <span className={`block text-xs font-bold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>Auto-Approve Registered Students</span>
+                        <span className="text-[11px] text-slate-500">Registered students can immediately join live quizzes</span>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={details?.autoApproveRegistrations !== false}
+                        onChange={(e) => setDetails({ ...details, autoApproveRegistrations: e.target.checked })}
+                        className="w-4 h-4 accent-emerald-600 cursor-pointer"
+                      />
+                    </label>
                   </div>
                 </div>
 
@@ -5568,10 +5615,6 @@ export default function AdminPanel({
             <AuditLogsViewer isDark={isDark} />
           )}
 
-          {activeTab === 'subadmins' && isSuperAdmin && (
-            <SubAdminManager isDark={isDark} />
-          )}
-
           {activeTab === 'aiProvider' && isSuperAdmin && (
             <div className="space-y-6 max-w-2xl">
               <div className={`pb-3 border-b ${isDark ? 'border-slate-800/80' : 'border-slate-200'}`}>
@@ -5970,10 +6013,10 @@ export default function AdminPanel({
               <div className={`pb-3 border-b ${isDark ? 'border-slate-800/80' : 'border-slate-200'}`}>
                 <h1 className={`text-xl sm:text-2xl font-heading font-black flex items-center gap-2 ${isDark ? 'text-white' : 'text-slate-900'}`}>
                   <KeyRound className="w-6 h-6 text-blue-500" />
-                  <span>Security & Administrative Passcode</span>
+                  <span>Single Admin Username &amp; Password</span>
                 </h1>
                 <p className={`text-xs sm:text-sm mt-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-                  Change your administrator passcode and manage authorized console sessions.
+                  Single-admin mode is active (no extra admins or sub-admins). Update your administrator username and password below.
                 </p>
               </div>
 
@@ -5982,11 +6025,11 @@ export default function AdminPanel({
                 <form onSubmit={handlePasswordChange} className="space-y-4">
                   <div>
                     <label className="block text-xs font-bold text-slate-500 mb-1.5">
-                      Admin Login Email
+                      Admin Username / Email
                     </label>
                     <input
-                      type="email"
-                      placeholder="admin@comsats.edu.pk"
+                      type="text"
+                      placeholder="e.g. admin@comsats.edu.pk or admin"
                       value={adminEmailInput}
                       onChange={(e) => setAdminEmailInput(e.target.value)}
                       className={`w-full px-4 py-2.5 rounded-xl border text-xs font-mono focus:outline-none ${inputTheme}`}
@@ -6883,12 +6926,12 @@ export default function AdminPanel({
               )}
 
               <div>
-                <label className="block text-xs font-bold text-slate-500 mb-1.5">Login Email</label>
+                <label className="block text-xs font-bold text-slate-500 mb-1.5">Admin Username / Email</label>
                 <input
-                  type="email"
+                  type="text"
                   value={acctEmail}
                   onChange={(e) => setAcctEmail(e.target.value)}
-                  placeholder="your.email@gmail.com"
+                  placeholder="admin@comsats.edu.pk or username"
                   className={`w-full px-3.5 py-2.5 rounded-xl border text-sm focus:outline-none ${inputTheme}`}
                   required
                 />

@@ -690,7 +690,9 @@ const DEFAULT_DETAILS = {
   venue: "Main University Auditorium & CS Computing Complex",
   defaultEventDate: "2026-11-20T09:00:00.000Z",
   registrationOpen: true,
-  registrationDeadline: "2026-11-19T23:59:59.000Z",
+  registrationDeadline: null,
+  maxParticipants: 50,
+  autoApproveRegistrations: true,
 };
 
 const DEFAULT_SUBJECTS = [
@@ -2438,10 +2440,60 @@ function publicSubAdmin(sub) {
   };
 }
 
+const SINGLE_ADMIN_MODE = true;
+
+function getRegistrationCapacity(db) {
+  const rawMax = db?.details?.maxParticipants;
+  const maxParticipants = (rawMax === undefined || rawMax === null || rawMax === '')
+    ? 50
+    : Math.max(0, Math.floor(Number(rawMax) || 0));
+  const registeredCount = Array.isArray(db?.participants) ? db.participants.length : 0;
+  const isUnlimited = maxParticipants === 0;
+  const remaining = isUnlimited ? null : Math.max(0, maxParticipants - registeredCount);
+  const isFull = !isUnlimited && registeredCount >= maxParticipants;
+  const registrationOpen = db?.details?.registrationOpen !== false;
+  return {
+    maxParticipants,
+    registeredCount,
+    remaining,
+    isFull,
+    isUnlimited,
+    registrationOpen,
+  };
+}
+
+function checkRegistrationCapacityOrReject(db, res) {
+  const cap = getRegistrationCapacity(db);
+  if (!cap.registrationOpen) {
+    res.status(403).json({
+      error: 'Registrations are currently closed by the administrator.',
+      registrationClosed: true,
+      ...cap,
+    });
+    return false;
+  }
+  if (cap.isFull) {
+    res.status(403).json({
+      error: `Registration limit full! Maximum ${cap.maxParticipants} students allowed (${cap.registeredCount}/${cap.maxParticipants} registered).`,
+      limitFull: true,
+      ...cap,
+    });
+    return false;
+  }
+  return true;
+}
+
+function isAutoApproveEnabled(db) {
+  return db?.details?.autoApproveRegistrations !== false;
+}
+
 function requireAdmin(req, res, next) {
   authenticateJWT(req, res, async () => {
     if (!req.user || req.user.role !== 'admin') {
       return res.status(403).json({ error: 'Access forbidden: Administrator privilege required.' });
+    }
+    if (SINGLE_ADMIN_MODE && !isSuperAdmin(req.user)) {
+      return res.status(403).json({ error: 'Single-admin mode is active. Sub-admin accounts are disabled.', accountDisabled: true });
     }
     if (isSuperAdmin(req.user)) {
       req.user.adminLevel = 'super';
@@ -2450,29 +2502,7 @@ function requireAdmin(req, res, next) {
       req.user.assignedSemesters = [];
       return next();
     }
-    // Sub-admin: always use the CURRENT account state, so disabling or changing
-    // permissions takes effect immediately (not only after the token expires)
-    const db = readDB();
-    let sub = (db.subAdmins || []).find((x) => x.id === req.user.subAdminId);
-    if (!sub && getSupabaseServerClient()) {
-      const cloudSubs = await getSubAdminsFromSupabase();
-      if (Array.isArray(cloudSubs)) {
-        db.subAdmins = cloudSubs;
-        sub = cloudSubs.find((x) => x.id === req.user.subAdminId);
-      } else {
-        // Could not reach the database (slow link): ask the browser to retry, never answer "removed"
-        res.set('Retry-After', '2');
-        return res.status(503).json({ error: 'Could not verify your account right now (slow connection). Please retry.', retryable: true });
-      }
-    }
-    if (!sub || sub.isActive === false) {
-      return res.status(403).json({ error: 'Your sub-admin account has been disabled or removed.', accountDisabled: true });
-    }
-    req.user.permissions = sanitizePermissions(sub.permissions);
-    req.user.assignedDepartments = normalizeAssignedDepartments(sub.assignedDepartments);
-    req.user.assignedSemesters = normalizeAssignedSemesters(sub.assignedSemesters);
-    req.user.fullName = sub.fullName;
-    next();
+    res.status(403).json({ error: 'Access forbidden: Administrator privilege required.' });
   });
 }
 
@@ -2517,80 +2547,48 @@ app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', serverTime: new Date().toISOString(), service: 'Battle of Brains Central Engine' });
 });
 
-// Shared Super Admin / Sub-Admin Authenticator
+// Shared Single Administrator Authenticator
 async function authenticateAdminOrSubAdmin(db, username, passcode, { allowBlankUsernameForSuper = false } = {}) {
   const loginName = String(username || '').trim().toLowerCase();
   const cleanPass = String(passcode || '');
 
   if (getSupabaseServerClient()) {
-    const [cloudSubs, cloudAdminCreds] = await Promise.all([
-      loginName ? getSubAdminsFromSupabase() : Promise.resolve(null),
-      getAdminCredentialsFromSupabase(),
-    ]);
-    if (Array.isArray(cloudSubs)) {
-      db.subAdmins = cloudSubs;
-    }
+    const cloudAdminCreds = await getAdminCredentialsFromSupabase();
     if (cloudAdminCreds) {
       if (cloudAdminCreds.adminEmail) db.adminEmail = cloudAdminCreds.adminEmail;
       if (cloudAdminCreds.adminPasswordHash) db.adminPasswordHash = cloudAdminCreds.adminPasswordHash;
     }
   }
 
-  const subAdmin = loginName ? (db.subAdmins || []).find((x) => (x.email || '').toLowerCase() === loginName) : null;
-  if (subAdmin) {
-    if (subAdmin.isActive === false) {
-      return { matched: true, status: 403, body: { error: 'This sub-admin account has been disabled by the super admin.' } };
-    }
-    if (!subAdmin.passwordHash || !bcrypt.compareSync(cleanPass, subAdmin.passwordHash)) {
-      return { matched: true, status: 401, body: { error: 'Invalid sub-admin email or password.' } };
-    }
-    const subUser = {
-      role: 'admin',
-      adminLevel: 'sub',
-      subAdminId: subAdmin.id,
-      username: subAdmin.email,
-      email: subAdmin.email,
-      fullName: subAdmin.fullName,
-      permissions: sanitizePermissions(subAdmin.permissions),
-      assignedDepartments: normalizeAssignedDepartments(subAdmin.assignedDepartments),
-      assignedSemesters: normalizeAssignedSemesters(subAdmin.assignedSemesters),
-    };
-    subAdmin.lastLoginAt = new Date().toISOString();
-    lastSubAdminWriteAt = Date.now();
-    addAuditLog(subUser.username, 'SUBADMIN_LOGIN', 'auth', subAdmin.id, {}, { persist: false });
-    writeDB(db, { skipCloudSync: true });
-    await syncSubAdminsToSupabase(db.subAdmins);
-    const subToken = jwt.sign(subUser, JWT_SECRET, { expiresIn: '7d' });
-    return {
-      matched: true,
-      status: 200,
-      body: { success: true, accountType: 'admin', token: subToken, user: subUser, adminEmail: subAdmin.email },
-    };
-  }
-
-  const configuredEmail = db.adminEmail || 'admin@comsats.edu.pk';
-  const superEmail = configuredEmail.toLowerCase();
+  const configuredUsername = String(process.env.ADMIN_USERNAME || db.adminEmail || 'admin@comsats.edu.pk').trim();
+  const superEmail = configuredUsername.toLowerCase();
+  const isDefaultUsername = superEmail === 'admin@comsats.edu.pk';
   const isSuperTarget =
     loginName === superEmail ||
-    loginName === 'admin' ||
+    (isDefaultUsername && loginName === 'admin') ||
     (allowBlankUsernameForSuper && !loginName);
 
   if (!isSuperTarget) {
     return { matched: false };
   }
 
-  const isMatch = db.adminPasswordHash
-    ? bcrypt.compareSync(cleanPass, db.adminPasswordHash)
-    : cleanPass === 'admin123';
+  let isMatch = false;
+  if (db.adminPasswordHash) {
+    isMatch = bcrypt.compareSync(cleanPass, db.adminPasswordHash);
+  } else if (process.env.ADMIN_PASSWORD) {
+    isMatch = cleanPass === String(process.env.ADMIN_PASSWORD);
+  } else {
+    isMatch = cleanPass === 'admin123';
+  }
   if (!isMatch) {
-    return { matched: true, status: 401, body: { error: 'Invalid administrative passcode.' } };
+    return { matched: true, status: 401, body: { error: 'Invalid administrator username or password.' } };
   }
 
   const user = {
     role: 'admin',
     adminLevel: 'super',
-    username: configuredEmail,
-    email: configuredEmail,
+    username: configuredUsername,
+    email: configuredUsername,
     fullName: 'System Administrator',
     permissions: ALL_ADMIN_PERMISSIONS,
   };
@@ -2599,53 +2597,56 @@ async function authenticateAdminOrSubAdmin(db, username, passcode, { allowBlankU
   return {
     matched: true,
     status: 200,
-    body: { success: true, accountType: 'admin', token, user, adminEmail: configuredEmail },
+    body: { success: true, accountType: 'admin', token, user, adminEmail: configuredUsername },
   };
 }
 
 // Admin Login (POST /api/auth/login)
 app.post('/api/auth/login', async (req, res) => {
-  const { username, passcode } = req.body || {};
+  const { username, passcode, password } = req.body || {};
   const db = readDB();
+  const secret = passcode || password;
 
-  if (!passcode) {
-    return res.status(400).json({ error: 'Passcode is required.' });
+  if (!secret) {
+    return res.status(400).json({ error: 'Password is required.' });
   }
 
-  const result = await authenticateAdminOrSubAdmin(db, username, passcode, { allowBlankUsernameForSuper: true });
+  const result = await authenticateAdminOrSubAdmin(db, username, secret, { allowBlankUsernameForSuper: true });
   if (result.matched) {
     return res.status(result.status).json(result.body);
   }
-  const configuredEmail = db.adminEmail || 'admin@comsats.edu.pk';
-  return res.status(401).json({ error: `Admin username does not match registered email (${configuredEmail}) or any active sub-admin.` });
+  const configuredEmail = process.env.ADMIN_USERNAME || db.adminEmail || 'admin@comsats.edu.pk';
+  return res.status(401).json({ error: `Admin username does not match the single administrator account (${configuredEmail}).` });
 });
 
 // Current admin with live permissions (used by the admin panel to show/hide tabs)
 app.get('/api/admin/me', requireAdmin, (req, res) => {
   res.json({
     success: true,
+    singleAdminMode: SINGLE_ADMIN_MODE,
     user: {
       role: 'admin',
-      adminLevel: isSuperAdmin(req.user) ? 'super' : 'sub',
-      subAdminId: req.user.subAdminId || null,
+      adminLevel: 'super',
+      subAdminId: null,
       username: req.user.username,
       email: req.user.email,
       fullName: req.user.fullName,
       permissions: req.user.permissions,
-      assignedDepartments: isSuperAdmin(req.user) ? [] : normalizeAssignedDepartments(req.user.assignedDepartments),
-      assignedSemesters: isSuperAdmin(req.user) ? [] : normalizeAssignedSemesters(req.user.assignedSemesters),
+      assignedDepartments: [],
+      assignedSemesters: [],
     },
     permissionCatalog: ADMIN_PERMISSIONS,
     defaultSubAdminPermissions: DEFAULT_SUBADMIN_PERMISSIONS,
-    // On Vercel every server instance has its own temporary copy of the database. Without
-    // Supabase cloud sync, changes (deletes, new questions, attempts) are lost or come back.
+    // On Vercel/Render free tier, local disk is temporary unless Supabase cloud sync is configured.
     storage: (() => {
       const cfg = getSupabaseConfigStatus();
       const cloudSync = Boolean(getSupabaseServerClient()) && !cfg.lastSyncError;
+      const ephemeralHost = Boolean(process.env.VERCEL || process.env.RENDER);
       return {
         cloudSync,
         serverless: Boolean(process.env.VERCEL),
-        changesPersist: cloudSync || !process.env.VERCEL,
+        ephemeralDisk: ephemeralHost,
+        changesPersist: cloudSync || !ephemeralHost,
         missing: cfg.missing,
         serviceKeyIsPublicKey: cfg.serviceKeyIsPublicKey,
         lastSyncError: cfg.lastSyncError,
@@ -2655,196 +2656,44 @@ app.get('/api/admin/me', requireAdmin, (req, res) => {
   });
 });
 
-// List sub-admins
+// Single-admin mode: sub-admin routes disabled
 app.get('/api/admin/subadmins', requireSuperAdmin, async (req, res) => {
-  const db = readDB();
-  const hasSupabase = Boolean(getSupabaseServerClient());
-  if (hasSupabase) {
-    const cloudSubAdmins = await getSubAdminsFromSupabase();
-    if (Array.isArray(cloudSubAdmins)) {
-      db.subAdmins = cloudSubAdmins;
-      writeDB(db, { skipCloudSync: true });
-    }
-  }
   res.json({
     success: true,
-    subAdmins: (db.subAdmins || []).map(publicSubAdmin),
+    singleAdminMode: true,
+    subAdmins: [],
     permissionCatalog: ADMIN_PERMISSIONS,
     defaultSubAdminPermissions: DEFAULT_SUBADMIN_PERMISSIONS,
-    cloudConnected: hasSupabase,
+    cloudConnected: Boolean(getSupabaseServerClient()),
   });
 });
 
-// Create a sub-admin
 app.post('/api/admin/subadmins', requireSuperAdmin, async (req, res) => {
-  const { fullName, email, password, permissions, assignedDepartments, assignedSemesters } = req.body || {};
-  const cleanName = String(fullName || '').trim();
-  const cleanEmail = String(email || '').trim().toLowerCase();
-  const cleanPassword = String(password || '');
-
-  if (!cleanName) return res.status(400).json({ error: 'Full name is required.' });
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) return res.status(400).json({ error: 'A valid email is required.' });
-  if (cleanPassword.length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters.' });
-
-  const db = readDB();
-  if (getSupabaseServerClient()) {
-    const cloudSubAdmins = await getSubAdminsFromSupabase();
-    if (Array.isArray(cloudSubAdmins)) {
-      db.subAdmins = cloudSubAdmins;
-    }
-  }
-  const superEmail = (db.adminEmail || 'admin@comsats.edu.pk').toLowerCase();
-  if (cleanEmail === superEmail || cleanEmail === 'admin') {
-    return res.status(400).json({ error: 'This email belongs to the super admin.' });
-  }
-  if ((db.subAdmins || []).some((x) => (x.email || '').toLowerCase() === cleanEmail)) {
-    return res.status(409).json({ error: 'A sub-admin with this email already exists.' });
-  }
-
-  const now = new Date().toISOString();
-  const sub = {
-    id: `SUBADMIN-${Date.now()}-${Math.floor(100 + Math.random() * 900)}`,
-    fullName: cleanName,
-    email: cleanEmail,
-    passwordHash: bcrypt.hashSync(cleanPassword, 10),
-    permissions: Array.isArray(permissions) ? sanitizePermissions(permissions) : [...DEFAULT_SUBADMIN_PERMISSIONS],
-    assignedDepartments: normalizeAssignedDepartments(assignedDepartments),
-    assignedSemesters: normalizeAssignedSemesters(assignedSemesters),
-    isActive: true,
-    createdAt: now,
-    createdBy: req.user.username,
-    updatedAt: now,
-    lastLoginAt: null,
-  };
-  db.subAdmins = [sub, ...(db.subAdmins || [])];
-  lastSubAdminWriteAt = Date.now();
-  addAuditLog(req.user.username, 'SUBADMIN_CREATED', 'security', sub.id, {
-    email: sub.email,
-    permissions: sub.permissions,
-    assignedDepartments: sub.assignedDepartments,
-    assignedSemesters: sub.assignedSemesters,
-  }, { persist: false });
-
-  const hasSupabase = Boolean(getSupabaseServerClient());
-  const [cloudSaved] = await Promise.all([
-    syncSubAdminsToSupabase(db.subAdmins),
-    persistDB(db),
-  ]);
-
-  let cloudWarning = null;
-  if (process.env.VERCEL && !hasSupabase) {
-    cloudWarning = 'Supabase environment variables (SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY) are not configured on Vercel; sub-admin will not persist across serverless instances.';
-  } else if (hasSupabase && !cloudSaved) {
-    cloudWarning = 'Could not save sub-admin to Supabase cloud. Check SUPABASE_SERVICE_ROLE_KEY and Supabase competition_settings permissions.';
-  }
-
-  res.json({
-    success: true,
-    subAdmin: publicSubAdmin(sub),
-    subAdmins: db.subAdmins.map(publicSubAdmin),
-    cloudSaved,
-    cloudWarning,
-  });
+  return res.status(403).json({ error: 'Single-admin mode is active. Multiple admin accounts are disabled.' });
 });
 
-// Update a sub-admin (name, permissions, active flag, password)
 app.put('/api/admin/subadmins/:id', requireSuperAdmin, async (req, res) => {
-  const db = readDB();
-  if (getSupabaseServerClient()) {
-    const cloudSubAdmins = await getSubAdminsFromSupabase();
-    if (Array.isArray(cloudSubAdmins)) {
-      db.subAdmins = cloudSubAdmins;
-    }
-  }
-  const sub = (db.subAdmins || []).find((x) => x.id === req.params.id);
-  if (!sub) return res.status(404).json({ error: 'Sub-admin not found.' });
-
-  const { fullName, permissions, assignedDepartments, assignedSemesters, isActive, password } = req.body || {};
-  const changes = {};
-  if (fullName !== undefined) {
-    const cleanName = String(fullName).trim();
-    if (!cleanName) return res.status(400).json({ error: 'Full name cannot be empty.' });
-    sub.fullName = cleanName;
-    changes.fullName = cleanName;
-  }
-  if (permissions !== undefined) {
-    sub.permissions = sanitizePermissions(permissions);
-    changes.permissions = sub.permissions;
-  }
-  if (assignedDepartments !== undefined) {
-    sub.assignedDepartments = normalizeAssignedDepartments(assignedDepartments);
-    changes.assignedDepartments = sub.assignedDepartments;
-  }
-  if (assignedSemesters !== undefined) {
-    sub.assignedSemesters = normalizeAssignedSemesters(assignedSemesters);
-    changes.assignedSemesters = sub.assignedSemesters;
-  }
-  if (isActive !== undefined) {
-    sub.isActive = Boolean(isActive);
-    changes.isActive = sub.isActive;
-  }
-  if (password) {
-    if (String(password).length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters.' });
-    sub.passwordHash = bcrypt.hashSync(String(password), 10);
-    changes.passwordReset = true;
-  }
-  sub.updatedAt = new Date().toISOString();
-  lastSubAdminWriteAt = Date.now();
-  addAuditLog(req.user.username, 'SUBADMIN_UPDATED', 'security', sub.id, changes, { persist: false });
-
-  const [cloudSaved] = await Promise.all([
-    syncSubAdminsToSupabase(db.subAdmins),
-    persistDB(db),
-  ]);
-
-  res.json({
-    success: true,
-    subAdmin: publicSubAdmin(sub),
-    subAdmins: db.subAdmins.map(publicSubAdmin),
-    cloudSaved,
-  });
+  return res.status(403).json({ error: 'Single-admin mode is active. Multiple admin accounts are disabled.' });
 });
 
-// Delete a sub-admin
 app.delete('/api/admin/subadmins/:id', requireSuperAdmin, async (req, res) => {
-  const db = readDB();
-  if (getSupabaseServerClient()) {
-    const cloudSubAdmins = await getSubAdminsFromSupabase();
-    if (Array.isArray(cloudSubAdmins)) {
-      db.subAdmins = cloudSubAdmins;
-    }
-  }
-  const sub = (db.subAdmins || []).find((x) => x.id === req.params.id);
-  if (!sub) return res.status(404).json({ error: 'Sub-admin not found.' });
-  db.subAdmins = (db.subAdmins || []).filter((x) => x.id !== req.params.id);
-  lastSubAdminWriteAt = Date.now();
-  addAuditLog(req.user.username, 'SUBADMIN_DELETED', 'security', sub.id, { email: sub.email }, { persist: false });
-
-  const [cloudSaved] = await Promise.all([
-    syncSubAdminsToSupabase(db.subAdmins),
-    persistDB(db),
-  ]);
-
-  res.json({
-    success: true,
-    subAdmins: db.subAdmins.map(publicSubAdmin),
-    cloudSaved,
-  });
+  return res.status(403).json({ error: 'Single-admin mode is active. Multiple admin accounts are disabled.' });
 });
 
 // Update Current Logged-In Admin or Sub-Admin Email / Name / Password (PUT /api/admin/my-account)
 app.put('/api/admin/my-account', requireAdmin, async (req, res) => {
-  const { currentPassword, newEmail, newPassword, fullName } = req.body || {};
+  const { currentPassword, newEmail, newUsername, newPassword, fullName } = req.body || {};
   const cleanCurrent = String(currentPassword || '');
-  const cleanEmail = newEmail !== undefined ? String(newEmail).trim().toLowerCase() : undefined;
+  const rawLogin = newUsername !== undefined ? newUsername : newEmail;
+  const cleanEmail = rawLogin !== undefined ? String(rawLogin).trim().toLowerCase() : undefined;
   const cleanNewPass = newPassword !== undefined ? String(newPassword) : '';
 
   if (!cleanCurrent) {
     return res.status(400).json({ error: 'Current password is required to save account changes.' });
   }
 
-  if (cleanEmail !== undefined && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  if (cleanEmail !== undefined && (cleanEmail.length < 3 || /\s/.test(cleanEmail))) {
+    return res.status(400).json({ error: 'Admin username/email must be at least 3 characters without spaces.' });
   }
 
   const db = readDB();
@@ -3246,6 +3095,11 @@ async function registerIndividualHandler(req, res) {
     }
   }
 
+  // Enforce registration capacity limit (default 50 students)
+  if (!checkRegistrationCapacityOrReject(db, res)) {
+    return;
+  }
+
   // Generate unique Reference ID
   const usedRefs = new Set(participants.map((p) => p.id));
   let newRef;
@@ -3253,6 +3107,7 @@ async function registerIndividualHandler(req, res) {
     newRef = `BOB-2026-${Math.floor(100 + Math.random() * 900)}`;
   } while (usedRefs.has(newRef));
 
+  const autoApproved = isAutoApproveEnabled(db);
   const newStudent = {
     id: newRef,
     fullName: fullName.trim(),
@@ -3267,8 +3122,8 @@ async function registerIndividualHandler(req, res) {
     degreeProgram: (degreeProgram || 'BS Computer Science').trim(),
     semester: (semester || '7th Semester').trim(),
     passwordHash: bcrypt.hashSync(password, 10),
-    registrationStatus: 'Pending',
-    status: 'Pending',
+    registrationStatus: autoApproved ? 'Approved' : 'Pending',
+    status: autoApproved ? 'Verified' : 'Pending',
     role: 'Participant',
     rulesAccepted: true,
     teamId: null,
@@ -3373,6 +3228,11 @@ app.post('/api/auth/register-student', async (req, res) => {
     return res.status(409).json({ error: `Email "${cleanEmail}" is already registered with another student account.` });
   }
 
+  // Enforce registration capacity limit (default 50 students)
+  if (!checkRegistrationCapacityOrReject(db, res)) {
+    return;
+  }
+
   // Generate Unique Registration Reference: BOB-2026-XXX
   const usedRefs = new Set(participants.map((p) => p.id));
   let newRef;
@@ -3389,6 +3249,7 @@ app.post('/api/auth/register-student', async (req, res) => {
     return res.status(400).json({ error: 'Only 7th Semester and 8th Semester students are eligible to register.' });
   }
 
+  const autoApproved = isAutoApproveEnabled(db);
   const newStudent = {
     id: newRef,
     fullName: fullName.trim(),
@@ -3402,8 +3263,8 @@ app.post('/api/auth/register-student', async (req, res) => {
     degreeProgram: canonicalProgram,
     semester: cleanSemester,
     passwordHash: bcrypt.hashSync(password, 8),
-    registrationStatus: 'Pending',
-    status: 'Pending',
+    registrationStatus: autoApproved ? 'Approved' : 'Pending',
+    status: autoApproved ? 'Verified' : 'Pending',
     role: 'Participant',
     rulesAccepted: true,
     registeredAt: new Date().toISOString(),
@@ -3964,8 +3825,16 @@ app.get('/api/competition', (req, res) => {
     ? allSubjects.filter((s) => isOwnedBySubAdmin(s, subAdminViewer))
     : allSubjects.filter((s) => !s?.ownerSubAdminId);
 
+  const cap = getRegistrationCapacity(db);
   res.json({
-    details: db.details || DEFAULT_DETAILS,
+    details: {
+      ...DEFAULT_DETAILS,
+      ...(db.details || {}),
+      maxParticipants: cap.maxParticipants,
+      registrationOpen: cap.registrationOpen,
+      autoApproveRegistrations: isAutoApproveEnabled(db),
+    },
+    registrationCapacity: cap,
     subjects: visibleSubjects,
     rounds: db.rounds || DEFAULT_ROUNDS,
     rules: db.rules || DEFAULT_RULES,
@@ -4005,7 +3874,23 @@ app.put('/api/competition', requirePermission('manage_settings', 'manage_quiz'),
   const canEditGlobalSettings = !isSub || sanitizePermissions(req.user.permissions).includes('manage_settings');
 
   if (canEditGlobalSettings) {
-    if (details) db.details = { ...db.details, ...details };
+    if (details) {
+      const nextDetails = { ...db.details, ...details };
+      if (details.maxParticipants !== undefined) {
+        const parsedMax = Number(details.maxParticipants);
+        if (!Number.isFinite(parsedMax) || parsedMax < 0) {
+          return res.status(400).json({ error: 'Registration limit must be 0 (unlimited) or a positive whole number.' });
+        }
+        nextDetails.maxParticipants = Math.floor(parsedMax);
+      }
+      if (details.autoApproveRegistrations !== undefined) {
+        nextDetails.autoApproveRegistrations = Boolean(details.autoApproveRegistrations);
+      }
+      if (details.registrationOpen !== undefined) {
+        nextDetails.registrationOpen = Boolean(details.registrationOpen);
+      }
+      db.details = nextDetails;
+    }
     if (rounds) db.rounds = rounds;
     if (rules) db.rules = rules;
   }
@@ -8340,6 +8225,10 @@ app.post('/api/teams/create', (req, res) => {
       return res.status(409).json({ error: `Mobile number "${leaderMobile}" is already registered. Please log in or use another number.` });
     }
 
+    if (!checkRegistrationCapacityOrReject(db, res)) {
+      return;
+    }
+
     // Generate Unique ID & Student ID
     const usedRefs = new Set(db.participants.map((p) => p.id));
     let newRef;
@@ -8513,6 +8402,10 @@ app.post('/api/teams/join', (req, res) => {
     return res.status(409).json({ error: `Mobile number "${mobile}" is already registered. Each student must register with a unique mobile number.` });
   }
 
+  if (!checkRegistrationCapacityOrReject(db, res)) {
+    return;
+  }
+
   // Create individual participant account
   const usedRefs = new Set(db.participants.map((p) => p.id));
   let newRef;
@@ -8521,6 +8414,7 @@ app.post('/api/teams/join', (req, res) => {
   } while (usedRefs.has(newRef));
 
   const generatedStudentId = `MEM-${cleanMobile.slice(-4)}`;
+  const autoApproved = isAutoApproveEnabled(db);
   const newMember = {
     id: newRef,
     fullName: fullName.trim(),
@@ -8535,8 +8429,8 @@ app.post('/api/teams/join', (req, res) => {
     degreeProgram: 'BS Computer Science',
     semester: (semester || '4th Semester').trim(),
     passwordHash: bcrypt.hashSync(password, 10),
-    registrationStatus: 'Pending',
-    status: 'Pending',
+    registrationStatus: autoApproved ? 'Approved' : 'Pending',
+    status: autoApproved ? 'Verified' : 'Pending',
     role: 'Participant',
     rulesAccepted: true,
     teamId: team.id,
@@ -8644,6 +8538,10 @@ app.post('/api/teams/add-member-direct', requireParticipant, (req, res) => {
     return res.status(409).json({ error: `Mobile number "${mobile}" is already registered. Each student must have a unique mobile number.` });
   }
 
+  if (!checkRegistrationCapacityOrReject(db, res)) {
+    return;
+  }
+
   // Create member account with individual login credentials
   const usedRefs = new Set(db.participants.map((p) => p.id));
   let newRef;
@@ -8652,6 +8550,7 @@ app.post('/api/teams/add-member-direct', requireParticipant, (req, res) => {
   } while (usedRefs.has(newRef));
 
   const generatedStudentId = `MEM-${cleanMobile.slice(-4)}`;
+  const autoApproved = isAutoApproveEnabled(db);
   const newMember = {
     id: newRef,
     fullName: fullName.trim(),
@@ -8666,8 +8565,8 @@ app.post('/api/teams/add-member-direct', requireParticipant, (req, res) => {
     degreeProgram: caller.degreeProgram || 'BS Computer Science',
     semester: (semester || caller.semester || '4th Semester').trim(),
     passwordHash: bcrypt.hashSync(password, 10),
-    registrationStatus: 'Pending',
-    status: 'Pending',
+    registrationStatus: autoApproved ? 'Approved' : 'Pending',
+    status: autoApproved ? 'Verified' : 'Pending',
     role: 'Participant',
     rulesAccepted: true,
     teamId: team.id,
@@ -10115,6 +10014,132 @@ app.post('/api/results/publish', requirePermission('manage_results'), (req, res)
 
   addAuditLog(req.user.username, isPublished ? 'RESULTS_PUBLISHED' : 'RESULTS_UNPUBLISHED', 'leaderboard', 'global');
   res.json({ success: true, isPublished, message: `Results publish state set to: ${isPublished}` });
+});
+
+// Complete Quiz / Event History Archive for Admin Reports & TXT Export
+app.get('/api/results/history', requireAdmin, (req, res) => {
+  const db = readDB();
+  const now = Date.now();
+  const participants = db.participants || [];
+  const participantBySid = new Map();
+  for (const p of participants) {
+    if (p && p.studentId) {
+      participantBySid.set(String(p.studentId).trim().toUpperCase(), p);
+    }
+  }
+
+  const allQuizzes = sortQuizzesForDisplay((db.quizzes || []).map((q) => publicQuiz(q, now)));
+  const attempts = db.attempts || [];
+  const results = db.results || [];
+
+  const history = allQuizzes.map((q) => {
+    const qAttempts = attempts.filter((a) => attemptQuizId(a) === q.id);
+    const qResults = results.filter((r) => isSameQuiz(r, q.id));
+
+    const entryMap = new Map();
+    for (const a of qAttempts) {
+      const sid = String(a.studentId || '').trim().toUpperCase();
+      if (!sid) continue;
+      const p = participantBySid.get(sid);
+      const isCompleted = a.status === 'completed' || a.status === 'timed_out' || a.status === 'terminated';
+      const existing = entryMap.get(sid);
+      const aTime = new Date(a.finishedAt || a.startedAt || 0).getTime() || 0;
+      const exTime = existing ? (new Date(existing.completedAt || existing.startedAt || 0).getTime() || 0) : -1;
+      if (!existing || (isCompleted && !existing.isCompleted) || aTime >= exTime) {
+        const answers = a.answers || [];
+        const totalQ = a.allocatedQuestionIds?.length || q.questionCount || 14;
+        const score = Number(a.score || 0);
+        entryMap.set(sid, {
+          studentId: a.studentId,
+          fullName: p?.fullName || a.studentName || a.studentId,
+          email: p?.email || '',
+          degreeProgram: p?.degreeProgram || p?.department || 'BS Computer Science',
+          semester: p?.semester || '',
+          campus: p?.campus || '',
+          status: isCompleted ? 'Completed' : (a.status === 'in_progress' ? 'In Progress' : 'Pending'),
+          isCompleted,
+          score: Number(score.toFixed(2)),
+          totalQuestions: totalQ,
+          correctCount: answers.filter((ans) => ans.isCorrect).length,
+          wrongCount: answers.filter((ans) => !ans.isCorrect && ans.selectedOptionIndex !== undefined).length,
+          percentage: totalQ > 0 ? Math.round((score / totalQ) * 100) : 0,
+          startedAt: a.startedAt || null,
+          completedAt: a.finishedAt || null,
+        });
+      }
+    }
+
+    for (const r of qResults) {
+      const sid = String(r.studentId || '').trim().toUpperCase();
+      if (!sid || entryMap.has(sid)) continue;
+      const p = participantBySid.get(sid);
+      const totalQ = q.questionCount || 14;
+      const score = Number(r.score || 0);
+      entryMap.set(sid, {
+        studentId: r.studentId,
+        fullName: p?.fullName || r.studentName || r.studentId,
+        email: p?.email || '',
+        degreeProgram: p?.degreeProgram || p?.department || 'BS Computer Science',
+        semester: p?.semester || '',
+        campus: p?.campus || '',
+        status: r.completedAt ? 'Completed' : 'Pending',
+        isCompleted: Boolean(r.completedAt),
+        score: Number(score.toFixed(2)),
+        totalQuestions: totalQ,
+        correctCount: 0,
+        wrongCount: 0,
+        percentage: totalQ > 0 ? Math.round((score / totalQ) * 100) : 0,
+        startedAt: null,
+        completedAt: r.completedAt || null,
+      });
+    }
+
+    const entries = Array.from(entryMap.values()).sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      if (a.completedAt && b.completedAt) return new Date(a.completedAt) - new Date(b.completedAt);
+      return String(a.studentId).localeCompare(String(b.studentId));
+    });
+    entries.forEach((e, idx) => { e.rank = idx + 1; });
+
+    const completedEntries = entries.filter((e) => e.isCompleted);
+    const topScore = completedEntries.length > 0 ? Math.max(...completedEntries.map((e) => e.score)) : 0;
+    const avgScore = completedEntries.length > 0
+      ? Number((completedEntries.reduce((s, e) => s + e.score, 0) / completedEntries.length).toFixed(1))
+      : 0;
+    const topStudent = completedEntries.length > 0 ? completedEntries[0] : null;
+
+    return {
+      id: q.id,
+      title: q.title,
+      state: q.state,
+      status: q.status,
+      subjectFilter: q.subjectFilter || 'All Subjects',
+      questionCount: q.questionCount || 0,
+      createdAt: q.createdAt || null,
+      startAt: q.startAt || null,
+      endAt: q.endAt || null,
+      totalParticipants: entries.length,
+      completedCount: completedEntries.length,
+      inProgressCount: entries.filter((e) => e.status === 'In Progress').length,
+      topScore,
+      averageScore: avgScore,
+      topStudent: topStudent ? {
+        studentId: topStudent.studentId,
+        fullName: topStudent.fullName,
+        score: topStudent.score,
+        totalQuestions: topStudent.totalQuestions,
+      } : null,
+      entries,
+    };
+  });
+
+  res.json({
+    success: true,
+    history,
+    totalQuizzes: history.length,
+    totalRegisteredStudents: participants.length,
+    generatedAt: new Date().toISOString(),
+  });
 });
 
 // ====================================================================

@@ -50,7 +50,9 @@ import {
   getWhatsAppUrl,
   apiGetSemesterCohorts,
   apiPromoteStudentSemester,
-  apiGetOutboxEmails
+  apiGetOutboxEmails,
+  apiGetCompetition,
+  apiSaveCompetition,
 } from '../../utils/api';
 
 const canonicalProgramLabel = (raw) => {
@@ -148,6 +150,42 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
   const [selectedForBulkDelete, setSelectedForBulkDelete] = useState([]);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [bulkApproving, setBulkApproving] = useState(false);
+  const [maxLimitInput, setMaxLimitInput] = useState(50);
+  const [regOpenFlag, setRegOpenFlag] = useState(true);
+  const [savingLimit, setSavingLimit] = useState(false);
+
+  useEffect(() => {
+    apiGetCompetition().then((comp) => {
+      if (comp?.registrationCapacity) {
+        setMaxLimitInput(comp.registrationCapacity.maxParticipants ?? 50);
+        setRegOpenFlag(comp.registrationCapacity.registrationOpen !== false);
+      }
+    }).catch(() => {});
+  }, []);
+
+  const handleSaveCapacityLimit = async (nextOpen = regOpenFlag) => {
+    setSavingLimit(true);
+    const parsed = Math.max(0, parseInt(maxLimitInput || '0', 10) || 0);
+    const res = await apiSaveCompetition({
+      details: {
+        maxParticipants: parsed,
+        registrationOpen: Boolean(nextOpen),
+      },
+    });
+    setSavingLimit(false);
+    if (res && res.success) {
+      setMaxLimitInput(parsed);
+      setRegOpenFlag(Boolean(nextOpen));
+      setStatusMessage({
+        text: parsed === 0
+          ? 'Registration limit set to Unlimited.'
+          : `Registration limit updated to ${parsed} students (${nextOpen ? 'Open' : 'Closed'}).`,
+        isError: false,
+      });
+    } else {
+      setStatusMessage({ text: res?.error || 'Could not save registration limit.', isError: true });
+    }
+  };
 
   const openResetPasswordModal = (student) => {
     setResetPassModal({
@@ -693,6 +731,61 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
           <button onClick={() => setStatusMessage({ text: '', isError: false })}><X className="w-4 h-4" /></button>
         </div>
       )}
+
+      {/* Capacity & Limit Bar */}
+      <div className={`p-4 rounded-2xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+        isDark ? 'bg-slate-900/90 border-slate-800' : 'bg-white border-slate-200 shadow-sm'
+      }`}>
+        <div className="flex items-center gap-3">
+          <div className={`px-3 py-1.5 rounded-xl text-xs font-mono font-black border ${
+            maxLimitInput > 0 && stats.total >= maxLimitInput
+              ? 'bg-rose-500/15 text-rose-500 border-rose-500/30'
+              : 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30'
+          }`}>
+            {stats.total} / {maxLimitInput === 0 ? '∞' : maxLimitInput} Registered
+          </div>
+          <span className={`text-xs font-medium ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+            {maxLimitInput > 0 && stats.total >= maxLimitInput
+              ? 'Limit Full — new students cannot register unless limit is increased or old entries cleared.'
+              : maxLimitInput === 0
+                ? 'Unlimited registrations allowed.'
+                : `${Math.max(0, maxLimitInput - stats.total)} spots remaining.`}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="text-[11px] font-bold text-slate-400">Max Limit:</label>
+          <input
+            type="number"
+            min="0"
+            max="10000"
+            value={maxLimitInput}
+            onChange={(e) => setMaxLimitInput(Math.max(0, parseInt(e.target.value || '0', 10) || 0))}
+            className={`w-20 px-2.5 py-1.5 rounded-lg border text-xs font-mono font-bold ${
+              isDark ? 'bg-slate-950 border-slate-700 text-white' : 'bg-slate-50 border-slate-300 text-slate-900'
+            }`}
+          />
+          <button
+            type="button"
+            disabled={savingLimit}
+            onClick={() => handleSaveCapacityLimit(regOpenFlag)}
+            className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+          >
+            {savingLimit ? 'Saving...' : 'Save Limit'}
+          </button>
+          <button
+            type="button"
+            disabled={savingLimit}
+            onClick={() => handleSaveCapacityLimit(!regOpenFlag)}
+            className={`px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer ${
+              regOpenFlag
+                ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/30'
+                : 'bg-rose-500/10 text-rose-500 border-rose-500/30'
+            }`}
+          >
+            {regOpenFlag ? 'Open' : 'Closed'}
+          </button>
+        </div>
+      </div>
 
       {/* ======================================================== */}
       {/* TAB 1: ACTIVE REGISTRATIONS VIEW                        */}
