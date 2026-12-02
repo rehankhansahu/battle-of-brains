@@ -3314,8 +3314,8 @@ export default function AdminPanel({
                   </div>
                 </div>
 
-                {/* Compact 4-Card KPI Strip */}
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                {/* Compact 3-Card KPI Strip */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <button
                     type="button"
                     onClick={() => setActiveTab('schedule')}
@@ -3363,23 +3363,6 @@ export default function AdminPanel({
                       <span className={`text-2xl font-heading font-black ${isDark ? 'text-white' : 'text-slate-900'}`}>{questions.length}</span>
                       <span className="text-[11px] font-mono text-indigo-500 font-bold">
                         Across {subjects.length} Subject{subjects.length === 1 ? '' : 's'}
-                      </span>
-                    </div>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('retake')}
-                    className={`p-4 rounded-2xl border text-left transition-all cursor-pointer group ${cardTheme} hover:border-amber-500/50`}
-                  >
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Retake Queue</span>
-                      <KeyRound className="w-4 h-4 text-amber-500" />
-                    </div>
-                    <div className="mt-2 flex items-baseline gap-2">
-                      <span className={`text-2xl font-heading font-black ${isDark ? 'text-white' : 'text-slate-900'}`}>{pendingRetakeRequests.length}</span>
-                      <span className={`text-[11px] font-mono font-bold ${pendingRetakeRequests.length > 0 ? 'text-amber-500' : 'text-slate-400'}`}>
-                        {pendingRetakeRequests.length > 0 ? 'Awaiting Review' : 'All Clear'}
                       </span>
                     </div>
                   </button>
