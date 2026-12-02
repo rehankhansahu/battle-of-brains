@@ -1187,7 +1187,7 @@ export default function AdminPanel({
     }
 
     // 2. Local offline fallback ONLY when backend is unreachable
-    if (isNetworkError && (effectivePasscode === correctPassword || effectivePasscode === 'admin123')) {
+    if (isNetworkError && (effectivePasscode === correctPassword || effectivePasscode === 'cuivhr1234')) {
       setAdminProfile({ role: 'admin', adminLevel: 'super', username: effectiveUsername });
       setAdminProfileState(getAdminProfile());
       setIsAuthenticated(true);

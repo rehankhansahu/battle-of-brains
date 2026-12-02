@@ -322,16 +322,16 @@ export async function apiAdminLogin(username, passcode) {
     }
 
     // Offline / static host fallback ONLY when server was unreachable
-    if (!res && (cleanPass === storedPass || cleanPass === 'admin123')) {
+    if (!res && (cleanPass === storedPass || cleanPass === 'cuivhr1234')) {
       const mockToken = 'local_admin_jwt_' + Date.now();
       setAdminAuthToken(mockToken);
       setAdminAuth(true);
-      setAdminProfile({ role: 'admin', adminLevel: 'super', username: username || 'admin@comsats.edu.pk' });
+      setAdminProfile({ role: 'admin', adminLevel: 'super', username: username || 'admincui' });
       return { 
         success: true, 
         data: { 
           token: mockToken, 
-          user: { username: username || 'admin@comsats.edu.pk', role: 'admin', fullName: 'Tournament Director' } 
+          user: { username: username || 'admincui', role: 'admin', fullName: 'Tournament Director' } 
         } 
       };
     }

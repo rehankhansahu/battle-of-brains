@@ -2560,12 +2560,10 @@ async function authenticateAdminOrSubAdmin(db, username, passcode, { allowBlankU
     }
   }
 
-  const configuredUsername = String(process.env.ADMIN_USERNAME || db.adminEmail || 'admin@comsats.edu.pk').trim();
+  const configuredUsername = String(process.env.ADMIN_USERNAME || db.adminEmail || 'admincui').trim();
   const superEmail = configuredUsername.toLowerCase();
-  const isDefaultUsername = superEmail === 'admin@comsats.edu.pk';
   const isSuperTarget =
     loginName === superEmail ||
-    (isDefaultUsername && loginName === 'admin') ||
     (allowBlankUsernameForSuper && !loginName);
 
   if (!isSuperTarget) {
@@ -2578,7 +2576,7 @@ async function authenticateAdminOrSubAdmin(db, username, passcode, { allowBlankU
   } else if (process.env.ADMIN_PASSWORD) {
     isMatch = cleanPass === String(process.env.ADMIN_PASSWORD);
   } else {
-    isMatch = cleanPass === 'admin123';
+    isMatch = cleanPass === 'cuivhr1234';
   }
   if (!isMatch) {
     return { matched: true, status: 401, body: { error: 'Invalid administrator username or password.' } };
@@ -2615,7 +2613,7 @@ app.post('/api/auth/login', async (req, res) => {
   if (result.matched) {
     return res.status(result.status).json(result.body);
   }
-  const configuredEmail = process.env.ADMIN_USERNAME || db.adminEmail || 'admin@comsats.edu.pk';
+  const configuredEmail = process.env.ADMIN_USERNAME || db.adminEmail || 'admincui';
   return res.status(401).json({ error: `Admin username does not match the single administrator account (${configuredEmail}).` });
 });
 

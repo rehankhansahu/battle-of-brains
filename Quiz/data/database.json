@@ -1,5 +1,5 @@
 {
-  "adminPasswordHash": "$2b$08$wT8.U9Fe7qTvG8MqmKTxOeVa1pJYjKmwMxFBOIHev/to4Mo6Ggniq",
+  "adminPasswordHash": "$2b$10$cSlp9Y/iHA8RX50JsB.mC.WZt4iUCWZ7HhEwOuafGZyaeKAXq7pK.",
   "details": {
     "title": "BATTLE OF BRAINS",
     "campusBadge": "NOVEMBER 20, 2026 • COMSATS UNIVERSITY ISLAMABAD",
@@ -21343,5 +21343,6 @@
       "loginTime": "2026-11-30T20:35:38.463Z",
       "seenByAdmin": false
     }
-  ]
+  ],
+  "adminEmail": "admincui"
 }
