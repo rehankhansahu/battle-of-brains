@@ -242,6 +242,18 @@ export default function App() {
       window.location.hash = '#admin';
       return;
     }
+    // A rejected student must never enter the portal: send them to the register form,
+    // where the rejection popup opens automatically.
+    let pendingRereg = null;
+    try {
+      pendingRereg = JSON.parse(localStorage.getItem('bob_reregistering_student') || 'null');
+    } catch {}
+    if (pendingRereg && pendingRereg.studentId) {
+      setIsStudentPortalOpen(false);
+      setIsLoginOpen(false);
+      window.location.hash = '#register';
+      return;
+    }
     if (getLoggedInStudent()) {
       setIsStudentPortalOpen(true);
       window.location.hash = '#student';
@@ -276,6 +288,33 @@ export default function App() {
       el.scrollIntoView({ behavior: 'smooth' });
     }
   };
+
+  // Deep link: /#register (used by rejected students and by refreshing on /#student)
+  // opens the registration section directly, without the page jumping to the top.
+  useEffect(() => {
+    const scrollToRegister = () => {
+      const el = document.getElementById('register');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    };
+    if (window.location.hash === '#register') {
+      setIsLoginOpen(false);
+      setIsStudentPortalOpen(false);
+      setIsAdminOpen(false);
+      const t = setTimeout(scrollToRegister, 350);
+      return () => clearTimeout(t);
+    }
+    if (window.location.hash === '#student' && !getLoggedInStudent()) {
+      // Refreshing a rejected student's session: land on the registration form again
+      try {
+        const pendingRereg = JSON.parse(localStorage.getItem('bob_reregistering_student') || 'null');
+        if (pendingRereg && pendingRereg.studentId) {
+          setIsLoginOpen(false);
+          window.location.hash = '#register';
+        }
+      } catch {}
+    }
+    return undefined;
+  }, []);
 
   const handleParticipantRegistered = (newParticipant) => {
     setParticipants((prev) => [newParticipant, ...prev]);

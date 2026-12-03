@@ -145,6 +145,7 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
   const [viewStudent, setViewStudent] = useState(null);
   const [editStudent, setEditStudent] = useState(null);
   const [actionPrompt, setActionPrompt] = useState(null); // { id, action: 'Reject' | 'Correction_Requested', note: '' }
+  const [deleteTarget, setDeleteTarget] = useState(null); // { student, confirmText, deleting, error }
   const [resetPassModal, setResetPassModal] = useState(null); // { student, newPassword, showPass, saving, error, success, copied }
   const [statusMessage, setStatusMessage] = useState({ text: '', isError: false });
   const [selectedForBulkDelete, setSelectedForBulkDelete] = useState([]);
@@ -489,21 +490,40 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
     }
   };
 
-  const handleDeleteStudent = async (student) => {
-    if (!window.confirm(`Delete student "${student.fullName}" (${student.studentId || student.id})? This cannot be undone.`)) return;
+  // Step 1: open the confirmation modal (instead of a browser confirm dialog)
+  const handleDeleteStudent = (student) => {
+    setDeleteTarget({ student, confirmText: '', deleting: false, error: '' });
+  };
+
+  // Step 2: the admin typed DELETE -> remove locally, on Supabase and from every list
+  const confirmDeleteStudent = async () => {
+    if (!deleteTarget) return;
+    const student = deleteTarget.student;
+    if (String(deleteTarget.confirmText || '').trim().toUpperCase() !== 'DELETE') {
+      setDeleteTarget((prev) => (prev ? { ...prev, error: 'Type DELETE (in capital letters) to confirm.' } : prev));
+      return;
+    }
+    setDeleteTarget((prev) => (prev ? { ...prev, deleting: true, error: '' } : prev));
     try {
       const res = await apiDeleteParticipant(student.id, student.studentId);
       if (res.success) {
         const key = getBulkStudentKey(student);
-        setStatusMessage({ text: 'Student deleted successfully.', isError: false });
         setSelectedForBulkDelete((prev) => prev.filter((k) => k !== key));
-        setRegistrations((prev) => prev.filter((r) => r.id !== student.id));
-        fetchRegistrations();
+        setRegistrations((prev) => prev.filter((r) => r.id !== student.id && r.studentId !== student.studentId));
+        setAllRegistrations((prev) => prev.filter((r) => r.id !== student.id && r.studentId !== student.studentId));
+        setDeleteTarget(null);
+        setStatusMessage({
+          text: res.supabaseWarning
+            ? `Student deleted locally. Cloud warning: ${res.supabaseWarning}`
+            : `Student "${student.fullName}" deleted permanently.`,
+          isError: Boolean(res.supabaseWarning),
+        });
+        await fetchRegistrations();
       } else {
-        setStatusMessage({ text: res.error || 'Failed to delete student.', isError: true });
+        setDeleteTarget((prev) => (prev ? { ...prev, deleting: false, error: res.error || 'Failed to delete student.' } : prev));
       }
     } catch (err) {
-      setStatusMessage({ text: err.message, isError: true });
+      setDeleteTarget((prev) => (prev ? { ...prev, deleting: false, error: err.message || 'Failed to delete student.' } : prev));
     }
   };
 
@@ -1884,6 +1904,89 @@ COMSATS University Islamabad`
         </div>
       )}
 
+      {/* ================================================================ */}
+      {/* DELETE STUDENT MODAL (step 2 of the delete flow)                 */}
+      {/* ================================================================ */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
+          <div className="bg-[#0b1020] border-2 border-rose-500/50 p-6 sm:p-7 max-w-md w-full rounded-2xl shadow-2xl relative space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-white/10">
+              <h4 className="font-heading font-bold text-white text-base flex items-center gap-2">
+                <Trash2 className="w-4 h-4 text-rose-400" />
+                Delete Student Permanently
+              </h4>
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                disabled={deleteTarget.deleting}
+                className="text-slate-400 hover:text-white disabled:opacity-40"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="rounded-xl bg-white/5 border border-white/10 p-3 space-y-1">
+              <p className="text-sm font-bold text-white">{deleteTarget.student.fullName}</p>
+              <p className="text-[11px] font-mono text-slate-300">
+                {deleteTarget.student.studentId || '—'} • {deleteTarget.student.id || '—'}
+              </p>
+              <p className="text-[11px] font-mono text-slate-400">
+                {deleteTarget.student.degreeProgram || deleteTarget.student.department || '—'} • {deleteTarget.student.semester || '—'}
+              </p>
+              <p className="text-[11px] font-mono text-slate-400">{deleteTarget.student.email || '—'}</p>
+            </div>
+
+            <ul className="text-[11px] text-rose-200/90 space-y-1 list-disc pl-4">
+              <li>Removed from the admin registry, Supabase and the public site.</li>
+              <li>Their login, notifications and pending approval stop working.</li>
+              <li>This cannot be undone (only a single-slot "Delete All" backup is kept).</li>
+            </ul>
+
+            <div>
+              <label className="block text-[11px] font-bold text-slate-300 mb-1.5">
+                Type <span className="font-mono text-rose-300">DELETE</span> to confirm:
+              </label>
+              <input
+                type="text"
+                autoFocus
+                value={deleteTarget.confirmText}
+                onChange={(e) => setDeleteTarget({ ...deleteTarget, confirmText: e.target.value, error: '' })}
+                onKeyDown={(e) => { if (e.key === 'Enter') confirmDeleteStudent(); }}
+                placeholder="DELETE"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-black/50 border border-white/15 text-white text-sm font-mono tracking-widest focus:outline-none focus:border-rose-500"
+              />
+            </div>
+
+            {deleteTarget.error && (
+              <div className="p-2.5 rounded-xl bg-rose-500/15 border border-rose-500/40 text-rose-300 text-[11px] flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" />
+                <span>{deleteTarget.error}</span>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setDeleteTarget(null)}
+                disabled={deleteTarget.deleting}
+                className="px-4 py-2 rounded-xl bg-white/10 text-slate-300 text-xs font-semibold disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteStudent}
+                disabled={deleteTarget.deleting || String(deleteTarget.confirmText || '').trim().toUpperCase() !== 'DELETE'}
+                className="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-heading font-bold flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{deleteTarget.deleting ? 'Deleting...' : 'Delete Permanently'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ACTION REASON / NOTE PROMPT MODAL (Reject or Request Correction) */}
       {actionPrompt && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
@@ -1896,7 +1999,8 @@ COMSATS University Islamabad`
             </div>
 
             <p className="text-xs text-slate-300">
-              Please enter the official reason or instruction for student <strong className="text-white">{actionPrompt.studentName}</strong>:
+              Please enter the official reason or instruction for student <strong className="text-white">{actionPrompt.studentName}</strong>.
+              This text is shown to the student in a popup:
             </p>
 
             <textarea
@@ -1906,6 +2010,20 @@ COMSATS University Islamabad`
               onChange={(e) => setActionPrompt({ ...actionPrompt, note: e.target.value })}
               className="w-full px-3.5 py-2.5 rounded-xl bg-black/50 border border-white/15 text-white text-xs focus:outline-none focus:border-blue-500"
             />
+
+            <div className={`p-3 rounded-xl border text-[11px] leading-relaxed ${
+              actionPrompt.action === 'Rejected'
+                ? 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+                : 'bg-purple-500/10 border-purple-500/30 text-purple-200'
+            }`}>
+              <strong className="block mb-0.5">
+                {actionPrompt.action === 'Rejected' ? 'What happens on rejection:' : 'What happens on correction request:'}
+              </strong>
+              The student is removed from the Student Portal. On the registration page (and on refresh) they get a
+              popup "{actionPrompt.action === 'Rejected' ? 'Your registration was rejected' : 'Please correct your details'}"
+              with this reason, plus a <strong>Register Again</strong> button. Re-registering replaces the old record
+              with a fresh Pending one (same Registration ID is allowed) and appears again in your pending list.
+            </div>
 
             <div className="flex justify-end gap-2.5 pt-2">
               <button

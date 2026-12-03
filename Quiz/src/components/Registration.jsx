@@ -31,6 +31,8 @@ import confetti from 'canvas-confetti';
 import { saveParticipant, setLoggedInStudent, getLoggedInStudent, localFinalizeTeam } from '../utils/storage';
 import { 
   apiRegisterIndividual, 
+  apiReregisterIndividual,
+  apiGetRegistrationStatus,
   apiCreateTeam, 
   apiGetTeamByInvite, 
   apiJoinTeam, 
@@ -137,6 +139,108 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
     return () => clearTimeout(t);
   }, [isIndivSubmitting]);
   const [successIndividual, setSuccessIndividual] = useState(null);
+
+  // -------------------------------------------------------------
+  // REJECTION POPUP + RE-REGISTRATION FLOW
+  // -------------------------------------------------------------
+  // rejectionNotice: { reason, action, studentId, rejectedBy, createdAt }
+  const [rejectionNotice, setRejectionNotice] = useState(null);
+  const [reregisterMode, setReregisterMode] = useState(false); // form unlocked for a rejected student
+  const [rejectionCheckMsg, setRejectionCheckMsg] = useState('');
+  const [checkingStatus, setCheckingStatus] = useState(false);
+
+  // Rejection popup always belongs to the individual form
+  useEffect(() => {
+    if (rejectionNotice && mainMode !== 'individual') setMainMode('individual');
+  }, [rejectionNotice, mainMode]);
+
+  // Ask the server whether this Registration ID was rejected.
+  // isAuto = background check when the student types a full ID (silent, never blocks typing).
+  const checkRejectionStatus = async (studentId, email, { isAuto = false } = {}) => {
+    const sid = String(studentId || '').trim();
+    if (!sid && !email) {
+      if (!isAuto) setRejectionCheckMsg('Please enter your Registration ID first.');
+      return null;
+    }
+    if (!isAuto) {
+      setCheckingStatus(true);
+      setRejectionCheckMsg('');
+    }
+    try {
+      const res = await apiGetRegistrationStatus({ studentId: sid, email });
+      if (res.success && res.found) {
+        if (res.canReregister) {
+          setRejectionNotice({
+            reason: (res.rejection && res.rejection.reason) || '',
+            action: (res.rejection && res.rejection.action) || 'rejected',
+            studentId: sid || res.participant?.studentId,
+            rejectedBy: (res.rejection && res.rejection.rejectedBy) || 'Admin',
+            createdAt: (res.rejection && res.rejection.createdAt) || null,
+          });
+        } else {
+          setRejectionNotice(null);
+          if (!isAuto) {
+            setRejectionCheckMsg(
+              res.registrationStatus === 'Approved'
+                ? 'This ID is already approved. Please log in to the Student Portal instead.'
+                : 'This ID is already registered and waiting for admin approval. Please log in instead.'
+            );
+          }
+        }
+      } else if (res.success && !res.found) {
+        setRejectionNotice(null);
+        if (!isAuto) setRejectionCheckMsg('No registration found for this ID — you can register normally.');
+      } else if (!isAuto) {
+        setRejectionCheckMsg(res.error || 'Could not check the status right now.');
+      }
+      return res;
+    } finally {
+      if (!isAuto) setCheckingStatus(false);
+    }
+  };
+
+  // Student accepted the rejection popup: clear the old record and unlock the form
+  const handleStartReregistration = () => {
+    setReregisterMode(true);
+    setIndivForm((prev) => ({
+      ...prev,
+      studentId: rejectionNotice?.studentId || prev.studentId,
+      password: '',
+      confirmPassword: '',
+      rulesAccepted: false,
+    }));
+    setIndivServerError('');
+    setIndivErrors({});
+    setRejectionNotice(null);
+  };
+
+  const handleDismissRejection = () => {
+    setRejectionNotice(null);
+    setReregisterMode(false);
+    try { localStorage.removeItem('bob_reregistering_student'); } catch {}
+  };
+
+  // On load / refresh: if this student was just rejected (StudentPortal saved the marker,
+  // or they reloaded the registration page), fetch the reason and open the popup.
+  useEffect(() => {
+    let pending = null;
+    try { pending = JSON.parse(localStorage.getItem('bob_reregistering_student') || 'null'); } catch {}
+    if (!pending || !pending.studentId) return;
+    setIndivForm((prev) => ({ ...prev, studentId: pending.studentId, email: prev.email || pending.email || '' }));
+    checkRejectionStatus(pending.studentId, pending.email, { isAuto: true }).then((res) => {
+      // The record may already be gone (deleted/re-registered): show the saved reason until they submit
+      if (!res || !res.found || !res.canReregister) {
+        setRejectionNotice({
+          reason: '',
+          action: pending.action === 'correction' ? 'correction' : 'rejected',
+          studentId: pending.studentId,
+          rejectedBy: 'Admin',
+          createdAt: null,
+        });
+      }
+      setReregisterMode(true);
+    });
+  }, []);
 
   // Forgot / Recover Password with 7-digit Reset Key
   const [forgotForm, setForgotForm] = useState({
@@ -351,14 +455,38 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
         studentId: indivForm.studentId.trim().toUpperCase(),
         resetKey: cleanResetKey,
       };
-      const res = await apiRegisterIndividual(payload);
+      const res = reregisterMode
+        ? await apiReregisterIndividual(payload)
+        : await apiRegisterIndividual(payload);
       if (!res.success) {
         setIndivServerError(res.error || 'Registration failed.');
+        // The admin rejected this student but the popup was never opened:
+        // fetch the reason and show the rejection popup again.
+        if (res.needsReregistration || /already registered/i.test(String(res.error || ''))) {
+          const fromRes = res.rejection;
+          if (fromRes) {
+            setRejectionNotice({
+              reason: fromRes.reason || '',
+              action: fromRes.action === 'correction' ? 'correction' : 'rejected',
+              studentId: payload.studentId,
+              rejectedBy: fromRes.rejectedBy || 'Admin',
+              createdAt: fromRes.createdAt || null,
+            });
+            setReregisterMode(true);
+          } else {
+            await checkRejectionStatus(payload.studentId, payload.email, { isAuto: true });
+            setReregisterMode(true);
+          }
+        }
         refreshCapacity();
         setIsIndivSubmitting(false);
         return;
       }
 
+      setReregisterMode(false);
+      setRejectionNotice(null);
+      setRejectionCheckMsg('');
+      try { localStorage.removeItem('bob_reregistering_student'); } catch {}
       setSuccessIndividual({ ...res.participant, resetKey: cleanResetKey });
       fireCelebration();
       refreshCapacity();
@@ -888,6 +1016,37 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
               </div>
             )}
 
+            {/* RE-REGISTRATION MODE BANNER */}
+            {reregisterMode && (
+              <div className="mb-6 p-4 rounded-2xl bg-emerald-500/15 border border-emerald-500/40 text-emerald-200 text-xs flex items-start gap-2 animate-fadeIn">
+                <RefreshCw className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="font-heading font-black text-sm">Re-registration mode is ON</p>
+                  <p className="font-medium">
+                    Your previous rejected record will be replaced automatically when you submit.
+                    Use your correct details — the same Registration ID can be used.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {/* MANUAL STATUS CHECK */}
+            <div className="mb-6 flex flex-col sm:flex-row sm:items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => checkRejectionStatus(indivForm.studentId, indivForm.email)}
+                disabled={checkingStatus}
+                className="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-white/10 border border-slate-300 dark:border-white/15 text-slate-700 dark:text-slate-200 text-xs font-heading font-bold flex items-center gap-1.5 hover:bg-slate-200 dark:hover:bg-white/20 transition-colors cursor-pointer disabled:opacity-50"
+                title="Check if your earlier registration was rejected"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${checkingStatus ? 'animate-spin' : ''}`} />
+                <span>{checkingStatus ? 'Checking...' : 'Already rejected? Check my status'}</span>
+              </button>
+              {rejectionCheckMsg && (
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">{rejectionCheckMsg}</span>
+              )}
+            </div>
+
             <form onSubmit={handleIndividualSubmit} className="space-y-6">
               
               {/* Full Name & Student Email */}
@@ -948,7 +1107,15 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
                     type="text"
                     placeholder="e.g. SP24-BSE-043"
                     value={indivForm.studentId}
-                    onChange={(e) => setIndivForm({ ...indivForm, studentId: e.target.value })}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setIndivForm({ ...indivForm, studentId: nextId });
+                      setRejectionCheckMsg('');
+                      // Silent auto-check once the ID looks complete (e.g. FA23-BCS-042)
+                      if (nextId.trim().length >= 8) {
+                        checkRejectionStatus(nextId, indivForm.email, { isAuto: true });
+                      }
+                    }}
                     className={`w-full px-4 py-3 rounded-xl bg-white dark:bg-black/60 border text-slate-900 dark:text-white text-sm font-mono font-medium focus:outline-none transition-all placeholder:text-slate-400 dark:placeholder:text-slate-500 ${
                       indivErrors.studentId ? 'border-rose-500' : 'border-slate-300 dark:border-white/20 focus:border-blue-500'
                     }`}
@@ -2277,6 +2444,70 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
       {/* ============================================================== */}
       {/* SUCCESS CONFIRMATION MODAL (INDIVIDUAL REGISTRATION) */}
       {/* ============================================================== */}
+      {/* ================================================================ */}
+      {/* REJECTION POPUP — shown to a student whose registration was      */}
+      {/* rejected / sent back for correction by the administrator.        */}
+      {/* ================================================================ */}
+      {rejectionNotice && !successIndividual && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
+          <div className="bg-[#0b1020] border-2 border-rose-500/60 p-6 sm:p-8 max-w-lg w-full rounded-3xl shadow-2xl relative">
+            <div className="text-center mb-5">
+              <div className="w-16 h-16 rounded-full bg-rose-500/20 border-2 border-rose-500 flex items-center justify-center text-rose-400 mx-auto mb-3 shadow-lg shadow-rose-500/20">
+                <AlertCircle className="w-8 h-8" />
+              </div>
+              <span className="text-[10px] font-mono font-bold text-rose-300 uppercase tracking-widest bg-rose-500/10 px-3.5 py-1 rounded-full border border-rose-500/30">
+                {rejectionNotice.action === 'correction' ? 'Correction Required' : 'Registration Rejected'}
+              </span>
+              <h3 className="text-2xl font-heading font-black text-white mt-3">
+                {rejectionNotice.action === 'correction' ? 'Please Correct Your Details' : 'Your Registration Was Rejected'}
+              </h3>
+              <p className="text-xs text-slate-300 mt-2 leading-relaxed">
+                The admin has {rejectionNotice.action === 'correction' ? 'requested a correction on' : 'rejected'} your
+                registration for <strong className="text-white font-mono">{rejectionNotice.studentId || 'your ID'}</strong>.
+                Please register again with the correct details — your Registration ID can be reused.
+              </p>
+            </div>
+
+            <div className="rounded-2xl bg-white/5 border border-white/10 p-4 space-y-2 mb-5">
+              <div className="flex items-start justify-between gap-3">
+                <span className="text-[11px] font-mono uppercase tracking-wider text-slate-400">Reason from Admin</span>
+                <span className="text-[10px] font-mono text-slate-500">{rejectionNotice.rejectedBy || 'Admin'}</span>
+              </div>
+              <p className="text-sm text-rose-200 font-medium leading-relaxed">
+                {rejectionNotice.reason || 'No reason was written by the admin. Please contact the Adjudication Committee.'}
+              </p>
+              {rejectionNotice.createdAt && (
+                <p className="text-[10px] text-slate-500 font-mono">
+                  {new Date(rejectionNotice.createdAt).toLocaleString()}
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-3">
+              <button
+                type="button"
+                onClick={handleDismissRejection}
+                className="w-full sm:w-1/3 px-4 py-3 rounded-xl bg-white/10 text-slate-300 text-xs font-heading font-semibold hover:bg-white/20 transition-colors cursor-pointer"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={handleStartReregistration}
+                className="w-full sm:w-2/3 px-5 py-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-heading font-black shadow-lg shadow-rose-500/30 transition-colors flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <RefreshCw className="w-4 h-4" />
+                <span>Register Again</span>
+              </button>
+            </div>
+
+            <p className="text-[10px] text-slate-500 text-center mt-3">
+              Refreshing the page returns you to this registration form (bob2026.com/#register).
+            </p>
+          </div>
+        </div>
+      )}
+
       {successIndividual && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
           <div className="bg-[#0b1020] border-2 border-emerald-500/50 p-6 sm:p-8 max-w-lg w-full rounded-3xl shadow-2xl relative">

@@ -335,10 +335,21 @@ const CLOUD_PARTICIPANT_FIELDS = [
   'status', 'role', 'rulesAccepted', 'registeredAt', 'adminNotes',
 ];
 
-function mergeParticipantsFromCloud(localList, cloudList) {
+// Ids of students the admin deleted. Kept in the master snapshot so a cold serverless
+// instance (restored from the snapshot before Supabase answers) can never resurrect them.
+function getDeletedParticipantKeySet(db) {
+  const raw = Array.isArray(db?.deletedParticipantIds) ? db.deletedParticipantIds : [];
+  return new Set(raw.map((x) => String(x || '').trim().toUpperCase()).filter(Boolean));
+}
+
+function mergeParticipantsFromCloud(localList, cloudList, deletedKeys = new Set()) {
   const local = Array.isArray(localList) ? localList.filter(Boolean) : [];
   const keyOf = (p) => String(p.id || p.studentId || '').trim().toUpperCase();
   const sidOf = (p) => String(p.studentId || '').trim().toUpperCase();
+  const isDeleted = (p) => deletedKeys.size > 0 && (
+    deletedKeys.has(keyOf(p)) || (p?.studentId && deletedKeys.has(sidOf(p)))
+  );
+  cloudList = (Array.isArray(cloudList) ? cloudList : []).filter((c) => c && !isDeleted(c));
   const localById = new Map(local.map((p) => [keyOf(p), p]));
   const localBySid = new Map(local.filter((p) => p.studentId).map((p) => [sidOf(p), p]));
 
@@ -378,11 +389,11 @@ function mergeParticipantsFromCloud(localList, cloudList) {
   // Anything older is not in Supabase because it was deleted there.
   const now = Date.now();
   for (const p of local) {
-    if (used.has(p)) continue;
+    if (used.has(p) || isDeleted(p)) continue;
     const registeredAt = new Date(p.registeredAt || 0).getTime() || 0;
     if (now - registeredAt < PENDING_SYNC_WINDOW_MS) merged.unshift(p);
   }
-  return merged;
+  return merged.filter((p) => !isDeleted(p));
 }
 
 let lastStudentMenusWriteAt = 0;
@@ -530,7 +541,11 @@ async function doRefreshFromSupabase() {
     }
     const db = readDB();
     if (cloudParticipants) {
-      db.participants = mergeParticipantsFromCloud(db.participants, cloudParticipants);
+      db.participants = mergeParticipantsFromCloud(
+        db.participants,
+        cloudParticipants,
+        getDeletedParticipantKeySet(db)
+      );
     }
     // Apply a setting when it was just downloaded (it changed in the cloud) or a new snapshot was loaded.
     // Copies are applied so in-place edits never alter the cached cloud value.
@@ -3272,6 +3287,100 @@ function registrationReplayResponse(res, existing) {
   });
 }
 
+// Re-Registration of a rejected student (POST /api/auth/reregister-individual)
+// The rejected record is archived and removed (local + Supabase), then the standard
+// registration handler runs again so the student gets a fresh "Pending" account.
+async function unlinkRejectedStudentForReregistration(db, rawStudentId, rawEmail) {
+  const cleanSid = String(rawStudentId || '').trim().toUpperCase();
+  const cleanEmail = String(rawEmail || '').trim().toLowerCase();
+  if (!cleanSid) return { ok: false, error: 'Registration ID is strictly required.' };
+
+  const participants = db.participants || [];
+  const existing = participants.find((p) => (
+    (cleanSid && String(p?.studentId || '').trim().toUpperCase() === cleanSid) ||
+    (cleanEmail && String(p?.email || '').trim().toLowerCase() === cleanEmail)
+  ));
+  if (!existing) {
+    const cloud = await getParticipantFromSupabase({ studentId: cleanSid, email: cleanEmail }).catch(() => null);
+    if (!cloud) return { ok: true, existed: false };
+    participants.unshift(cloud);
+    db.participants = participants;
+    return unlinkRejectedStudentForReregistration(db, rawStudentId, rawEmail);
+  }
+
+  const isApproved = existing.registrationStatus === 'Approved' || existing.status === 'Verified' || existing.status === 'Approved';
+  const currentStatus = isApproved ? 'Approved' : (existing.registrationStatus || existing.status || 'Pending');
+  if (isApproved) {
+    return { ok: false, status: 409, error: `Registration ID "${cleanSid}" is already approved. Please log in with your ID and password instead.` };
+  }
+  if (currentStatus !== 'Rejected' && currentStatus !== 'Correction_Requested') {
+    return { ok: false, status: 409, error: `Registration ID "${cleanSid}" is already registered and ${currentStatus === 'Pending' ? 'waiting for admin approval' : `marked ${currentStatus}`}. Please log in instead of registering again.` };
+  }
+
+  const ids = new Set([existing.id, existing.studentId, cleanSid].filter(Boolean).map((x) => String(x).trim()));
+  // Archive the rejected attempt for the audit trail, then purge the live record
+  if (!Array.isArray(db.reregistrationArchives)) db.reregistrationArchives = [];
+  db.reregistrationArchives = [{
+    archivedAt: new Date().toISOString(),
+    reason: `Re-registration after ${currentStatus}`,
+    participant: { ...existing },
+  }, ...db.reregistrationArchives].slice(0, 200);
+
+  const lowerIds = new Set([...ids].map((x) => x.toLowerCase()));
+  db.participants = (db.participants || []).filter((p) => (
+    !lowerIds.has(String(p?.studentId || '').trim().toLowerCase()) &&
+    !lowerIds.has(String(p?.id || '').trim().toLowerCase())
+  ));
+  db.adminRegistrationNotifications = (db.adminRegistrationNotifications || []).filter((n) => (
+    !lowerIds.has(String(n?.studentId || '').trim().toLowerCase()) &&
+    !lowerIds.has(String(n?.participantId || '').trim().toLowerCase())
+  ));
+  db.notifications = (db.notifications || []).filter((n) => !lowerIds.has(String(n?.studentId || '').trim().toLowerCase()));
+
+  try {
+    await deleteParticipantsFromSupabase([...ids]);
+  } catch {}
+
+  // Only the old pass reference is tombstoned. The Registration ID stays reusable,
+  // otherwise the brand-new record created right after this would be filtered out.
+  if (!Array.isArray(db.deletedParticipantIds)) db.deletedParticipantIds = [];
+  if (existing.id && !db.deletedParticipantIds.includes(existing.id)) {
+    db.deletedParticipantIds.push(existing.id);
+  }
+  db.deletedParticipantIds = db.deletedParticipantIds.slice(-1000);
+
+  await persistDB(db);
+  addAuditLog(existing.studentId || cleanSid, 'REJECTED_STUDENT_REREGISTRATION_STARTED', 'participant', existing.id, {
+    previousStatus: currentStatus,
+    studentId: existing.studentId,
+  });
+  return { ok: true, existed: true, previousStatus: currentStatus };
+}
+
+app.post('/api/auth/reregister-individual', async (req, res) => {
+  const sidForLock = String((req.body && (req.body.studentId || req.body.registrationId)) || '').trim().toUpperCase();
+  return withRegistrationLock(sidForLock, async () => {
+    const liveDb = readDB();
+    if (Boolean(liveDb?.details?.studentReadOnlyMode) || (liveDb.quizzes || []).some((q) => getQuizState(q) === 'LIVE')) {
+      return res.status(423).json({
+        error: liveDb?.details?.studentReadOnlyMode
+          ? 'Student Read-Only Mode is active. New registrations are paused by the administrator.'
+          : 'A live quiz is currently in progress. Registrations are paused until the quiz ends.',
+        readOnlyMode: true,
+      });
+    }
+    const unlink = await unlinkRejectedStudentForReregistration(
+      liveDb,
+      req.body?.studentId || req.body?.registrationId,
+      req.body?.email
+    );
+    if (!unlink.ok) {
+      return res.status(unlink.status || 400).json({ error: unlink.error });
+    }
+    return registerIndividualHandler(req, res);
+  });
+});
+
 // Serialize registrations of the same student ID on this server instance
 async function withRegistrationLock(studentId, fn) {
   const key = String(studentId || '').trim().toUpperCase();
@@ -3366,6 +3475,30 @@ async function registerIndividualHandler(req, res) {
   const db = readDB();
   const cleanReqId = String(registrationRequestId || '').trim().slice(0, 80) || null;
   const existingReg = await findExistingRegistration(db, { studentId: cleanStudentId, email });
+  if (existingReg) {
+    // A rejected / correction record must never be replayed as a login: the student has to
+    // re-register (same Registration ID is allowed) so the old record is replaced.
+    const existingStatus = existingReg.registrationStatus || existingReg.status || 'Pending';
+    const isApprovedExisting = existingStatus === 'Approved' || existingStatus === 'Verified';
+    if (!isApprovedExisting && (existingStatus === 'Rejected' || existingStatus === 'Correction_Requested')) {
+      const rejectionLog = (Array.isArray(db.participantRejections) ? db.participantRejections : []).find(
+        (r) => String(r?.studentId || '').trim().toUpperCase() === String(existingReg.studentId || '').trim().toUpperCase()
+      );
+      return res.status(409).json({
+        error: existingStatus === 'Rejected'
+          ? 'Your earlier registration was rejected by the admin. Please re-register with corrected details.'
+          : 'The admin asked for a correction on your registration. Please re-register with corrected details.',
+        needsReregistration: true,
+        registrationStatus: existingStatus,
+        rejection: {
+          action: existingStatus === 'Rejected' ? 'rejected' : 'correction',
+          reason: (rejectionLog && rejectionLog.reason) || existingReg.adminNotes || '',
+          rejectedBy: (rejectionLog && rejectionLog.rejectedBy) || 'Admin',
+          createdAt: (rejectionLog && rejectionLog.createdAt) || existingReg.updatedAt || null,
+        },
+      });
+    }
+  }
   if (isSameRegistrationReplay(existingReg, { studentId: cleanStudentId, password, registrationRequestId: cleanReqId, email })) {
     return registrationReplayResponse(res, existingReg);
   }
@@ -3422,7 +3555,11 @@ async function registerIndividualHandler(req, res) {
   }
 
   // Generate unique Reference ID
-  const usedRefs = new Set(participants.map((p) => p.id));
+  // A reference freed by a deleted / rejected student must never come back, so tombstones count as used
+  const usedRefs = new Set([
+    ...participants.map((p) => p.id),
+    ...(Array.isArray(db.deletedParticipantIds) ? db.deletedParticipantIds : []),
+  ]);
   let newRef;
   do {
     newRef = `BOB-2026-${Math.floor(100 + Math.random() * 900)}`;
@@ -3558,7 +3695,10 @@ app.post('/api/auth/register-student', async (req, res) => {
   }
 
   // Generate Unique Registration Reference: BOB-2026-XXX
-  const usedRefs = new Set(participants.map((p) => p.id));
+  const usedRefs = new Set([
+    ...participants.map((p) => p.id),
+    ...(Array.isArray(db.deletedParticipantIds) ? db.deletedParticipantIds : []),
+  ]);
   let newRef;
   do {
     newRef = `BOB-2026-${Math.floor(100 + Math.random() * 900)}`;
@@ -3841,6 +3981,77 @@ app.post('/api/auth/student-login', async (req, res) => {
   const db = readDB();
   const result = await authenticateStudentAccount(db, identifier, password);
   return res.status(result.status).json(result.body);
+});
+
+// Student self-service registration status (GET /api/registration/my-status?studentId=...&email=...)
+// Lets a rejected student see the reason popup and re-register with the same ID.
+app.get('/api/registration/my-status', async (req, res) => {
+  const rawId = String(req.query.studentId || req.query.id || '').trim();
+  const rawEmail = String(req.query.email || '').trim().toLowerCase();
+  if (!rawId && !rawEmail) {
+    return res.status(400).json({ error: 'studentId or email is required.' });
+  }
+
+  const db = readDB();
+  const cleanId = rawId.toUpperCase();
+  const cleanEmail = rawEmail;
+
+  let student = (db.participants || []).find((p) => (
+    (cleanId && String(p?.studentId || '').trim().toUpperCase() === cleanId) ||
+    (cleanId && String(p?.id || '').trim().toUpperCase() === cleanId) ||
+    (cleanEmail && String(p?.email || '').trim().toLowerCase() === cleanEmail)
+  ));
+
+  if (!student && (cleanId || cleanEmail)) {
+    try {
+      const cloud = await getParticipantFromSupabase({ studentId: rawId, email: rawEmail });
+      if (cloud) student = cloud;
+    } catch {}
+  }
+
+  const latestRejection = (Array.isArray(db.participantRejections) ? db.participantRejections : []).find((r) => (
+    (cleanId && String(r?.studentId || '').trim().toUpperCase() === cleanId) ||
+    (cleanId && String(r?.participantId || '').trim().toUpperCase() === cleanId)
+  ));
+
+  if (!student) {
+    return res.json({
+      success: true,
+      found: false,
+      registrationStatus: 'Not_Found',
+      canReregister: true,
+      rejection: null,
+    });
+  }
+
+  const isApproved = student.registrationStatus === 'Approved' || student.status === 'Verified' || student.status === 'Approved';
+  const effectiveStatus = isApproved ? 'Approved' : (student.registrationStatus || student.status || 'Pending');
+  const isRejected = effectiveStatus === 'Rejected' || effectiveStatus === 'Correction_Requested';
+
+  res.json({
+    success: true,
+    found: true,
+    participant: {
+      id: student.id,
+      fullName: student.fullName,
+      studentId: student.studentId,
+      email: student.email,
+      campus: student.campus,
+      degreeProgram: student.degreeProgram || student.department,
+      semester: student.semester,
+      registrationStatus: effectiveStatus,
+    },
+    registrationStatus: effectiveStatus,
+    canReregister: isRejected,
+    rejection: isRejected
+      ? {
+          action: effectiveStatus === 'Rejected' ? 'rejected' : 'correction',
+          reason: (latestRejection && latestRejection.reason) || student.adminNotes || '',
+          rejectedBy: latestRejection?.rejectedBy || 'Admin',
+          createdAt: latestRejection?.createdAt || student.updatedAt || student.statusUpdatedAt || null,
+        }
+      : null,
+  });
 });
 
 // Admin Registration Notifications (GET /api/admin/registration-notifications)
@@ -4552,10 +4763,38 @@ const handleUpdateRegistrationStatus = async (req, res) => {
       participants[i].status = status === 'Approved' ? 'Verified' : status;
       if (notes !== undefined) participants[i].adminNotes = notes;
       participants[i].updatedAt = new Date().toISOString();
+      if (status === 'Rejected' || status === 'Correction_Requested') {
+        participants[i].rejectionNotified = false; // student popup not shown yet
+        participants[i].statusUpdatedAt = new Date().toISOString();
+      } else if (status === 'Approved') {
+        participants[i].rejectionNotified = true; // nothing left to show the student
+      }
     }
   }
 
   db.participants = participants;
+
+  // Keep a rejection log so the student portal can always show the reason as a popup
+  if (status === 'Rejected' || status === 'Correction_Requested') {
+    if (!Array.isArray(db.participantRejections)) db.participantRejections = [];
+    const target = participants[index];
+    const entry = {
+      id: `REJ-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      participantId: target?.id || '',
+      studentId: target?.studentId || '',
+      fullName: target?.fullName || '',
+      action: status === 'Rejected' ? 'rejected' : 'correction',
+      reason: String(notes || '').trim(),
+      rejectedBy: req.user?.username || 'admin',
+      createdAt: new Date().toISOString(),
+    };
+    db.participantRejections = [
+      entry,
+      ...db.participantRejections.filter(
+        (r) => String(r.studentId || '').trim().toUpperCase() !== String(entry.studentId || '').trim().toUpperCase()
+      ),
+    ].slice(0, 500);
+  }
 
   // Sync admin registration notifications status & mark seen once reviewed
   if (Array.isArray(db.adminRegistrationNotifications)) {
@@ -4944,9 +5183,36 @@ app.delete('/api/participants/:id', requirePermission('manage_students'), async 
   // Delete from Supabase first: the next refresh would otherwise bring the student back
   const supabaseError = await deleteParticipantsFromSupabase([...ids, ...studentIds]);
 
+  // Tombstone the deletion inside the master snapshot. Cold instances restore the snapshot
+  // before they can reach Supabase, so without this a deleted student could reappear.
+  if (!Array.isArray(db.deletedParticipantIds)) db.deletedParticipantIds = [];
+  const nowIso = new Date().toISOString();
+  for (const key of [...ids, ...studentIds]) {
+    const clean = String(key || '').trim();
+    if (clean && !db.deletedParticipantIds.includes(clean)) db.deletedParticipantIds.push(clean);
+  }
+  db.deletedParticipantIds = db.deletedParticipantIds.slice(-1000);
+
+  // Student-specific records must not survive the account
+  const lowerKeys = new Set([...ids, ...studentIds].map((x) => String(x || '').trim().toLowerCase()));
+  db.notifications = (db.notifications || []).filter((n) => !lowerKeys.has(String(n?.studentId || '').trim().toLowerCase()));
+  db.adminRegistrationNotifications = (db.adminRegistrationNotifications || []).filter(
+    (n) => !lowerKeys.has(String(n?.studentId || '').trim().toLowerCase())
+      && !lowerKeys.has(String(n?.participantId || '').trim().toLowerCase())
+  );
+  db.liveLoginEvents = (db.liveLoginEvents || []).filter(
+    (e) => !lowerKeys.has(String(e?.studentId || '').trim().toLowerCase())
+  );
+  if (Array.isArray(db.participantRejections)) {
+    db.participantRejections = db.participantRejections.filter(
+      (r) => !lowerKeys.has(String(r?.studentId || '').trim().toLowerCase())
+        && !lowerKeys.has(String(r?.participantId || '').trim().toLowerCase())
+    );
+  }
+
   await persistDB(db);
 
-  addAuditLog(req.user.username, 'PARTICIPANT_DELETED', 'participant', id);
+  addAuditLog(req.user.username, 'PARTICIPANT_DELETED', 'participant', id, { deletedAt: nowIso });
   res.json({
     success: true,
     message: `Candidate ${id} deleted successfully.`,
@@ -4992,6 +5258,31 @@ app.post('/api/participants/bulk-delete', requirePermission('manage_students'), 
 
   db.participants = kept;
   const supabaseError = await deleteParticipantsFromSupabase([...allTargetKeys]);
+
+  // Remember what was deleted (see single-delete route) so no cold instance restores it
+  if (!Array.isArray(db.deletedParticipantIds)) db.deletedParticipantIds = [];
+  for (const key of [...allTargetKeys, ...cleanSet]) {
+    const clean = String(key || '').trim();
+    if (clean && !db.deletedParticipantIds.includes(clean)) db.deletedParticipantIds.push(clean);
+  }
+  db.deletedParticipantIds = db.deletedParticipantIds.slice(-1000);
+
+  const bulkLowerKeys = new Set([...allTargetKeys, ...cleanSet].map((x) => String(x || '').trim().toLowerCase()));
+  db.notifications = (db.notifications || []).filter((n) => !bulkLowerKeys.has(String(n?.studentId || '').trim().toLowerCase()));
+  db.adminRegistrationNotifications = (db.adminRegistrationNotifications || []).filter(
+    (n) => !bulkLowerKeys.has(String(n?.studentId || '').trim().toLowerCase())
+      && !bulkLowerKeys.has(String(n?.participantId || '').trim().toLowerCase())
+  );
+  db.liveLoginEvents = (db.liveLoginEvents || []).filter(
+    (e) => !bulkLowerKeys.has(String(e?.studentId || '').trim().toLowerCase())
+  );
+  if (Array.isArray(db.participantRejections)) {
+    db.participantRejections = db.participantRejections.filter(
+      (r) => !bulkLowerKeys.has(String(r?.studentId || '').trim().toLowerCase())
+        && !bulkLowerKeys.has(String(r?.participantId || '').trim().toLowerCase())
+    );
+  }
+
   await persistDB(db);
 
   addAuditLog(req.user.username, 'PARTICIPANTS_BULK_DELETED', 'participant', `${deletedCount} candidates`);

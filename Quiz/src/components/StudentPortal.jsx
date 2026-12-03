@@ -52,7 +52,8 @@ import {
   Share2,
   Mail,
   Unlock,
-  KeyRound
+  KeyRound,
+  RefreshCw
 } from 'lucide-react';
 import { 
   apiStudentLogin, 
@@ -1121,6 +1122,33 @@ export default function StudentPortal({
     return () => clearInterval(interval);
   }, [isOpen, Boolean(currentUser)]);
 
+  // A rejected / correction-requested student is sent back to the registration form,
+  // where the rejection reason popup opens automatically and they can register again.
+  // A page refresh on #student also lands on the registration form instead of the dashboard.
+  const routeRejectedStudentToRegister = (reason = 'Rejected') => {
+    try {
+      if (currentUser?.studentId) {
+        localStorage.setItem('bob_reregistering_student', JSON.stringify({
+          studentId: currentUser.studentId,
+          email: currentUser.email || '',
+          fullName: currentUser.fullName || '',
+          action: reason === 'Correction_Requested' ? 'correction' : 'rejected',
+          seenAt: Date.now(),
+        }));
+      }
+      setLoggedInStudent(null);
+      setStudentAuthToken('');
+    } catch {}
+    setCurrentUser(null);
+    setStudentStatus(null);
+    try {
+      if (window.location.hash === '#student') {
+        window.location.hash = '#register';
+      }
+      onClose && onClose();
+    } catch {}
+  };
+
   const loadStudentDashboardData = async () => {
     const activeStudent = currentUser || getLoggedInStudent();
     if (!activeStudent) return;
@@ -1193,6 +1221,12 @@ export default function StudentPortal({
         resolvedStatus = 'Approved';
       } else {
         resolvedStatus = currentUser?.registrationStatus || 'Pending';
+      }
+
+      // Hard stop: a rejected student has no dashboard, they go back to registration
+      if (resolvedStatus === 'Rejected' || resolvedStatus === 'Correction_Requested') {
+        routeRejectedStudentToRegister(resolvedStatus);
+        return;
       }
 
       setCurrentUser((prev) => {
@@ -2929,6 +2963,30 @@ export default function StudentPortal({
               <div className="space-y-3.5 max-w-5xl mx-auto">
 
                 {/* Compact Student Summary Strip */}
+                {/* Rejection / correction notice from the admin */}
+                {(isStudentRejected || (studentStatus?.registrationStatus === 'Correction_Requested')) && (
+                  <div className="rounded-xl px-4 py-3.5 border-2 border-rose-500/60 bg-rose-500/10 text-rose-600 dark:text-rose-200 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <h3 className="font-heading font-black text-sm">Registration Rejected by Admin</h3>
+                    </div>
+                    <p className="text-[11px] font-medium leading-relaxed">
+                      {studentStatus?.studentApproval?.reason || studentStatus?.adminNotes
+                        ? `Reason: ${studentStatus?.studentApproval?.reason || studentStatus?.adminNotes}`
+                        : 'Your registration was rejected by the Adjudication Committee.'}
+                      {' '}Register again with correct details — the same Registration ID can be reused.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => routeRejectedStudentToRegister('Rejected')}
+                      className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-heading font-black flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Register Again</span>
+                    </button>
+                  </div>
+                )}
+
                 <div className={`rounded-xl px-4 py-3.5 border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${cardCls}`}>
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">

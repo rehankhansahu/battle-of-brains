@@ -3195,7 +3195,12 @@ export async function apiRegisterIndividual(formData) {
     }
 
     if (res && data && data.error) {
-      return { success: false, error: data.error };
+      return {
+        success: false,
+        error: data.error,
+        needsReregistration: Boolean(data.needsReregistration),
+        rejection: data.rejection || null,
+      };
     }
 
     if (!res || res.status >= 500) {
@@ -3251,6 +3256,56 @@ export async function apiRegisterIndividual(formData) {
     return { success: true, participant: newParticipant, token: mockToken, message: 'Registration successful!' };
   } catch (err) {
     return { success: false, error: err.message || 'Registration failed' };
+  }
+}
+
+/**
+ * Re-registration after the admin rejected / asked for a correction.
+ * The old rejected record is archived + removed on the server, then a fresh
+ * "Pending" account is created with the same Registration ID.
+ */
+export async function apiReregisterIndividual(formData) {
+  try {
+    const { res, data } = await postRegistration('/auth/reregister-individual', formData);
+
+    if (res && res.ok && data && data.participant) {
+      if (data.token) setStudentAuthToken(data.token);
+      saveParticipant(data.participant);
+      setLoggedInStudent(data.participant);
+      emitAdminRegistrationNotification(data.participant, data.registrationNotification, 'individual');
+      return { success: true, participant: data.participant, token: data.token, message: data.message };
+    }
+    if (res && data && data.error) {
+      return { success: false, error: data.error };
+    }
+    if (!res || res.status >= 500) {
+      return { success: false, error: SLOW_REGISTRATION_ERROR };
+    }
+    // Offline / static-host fallback: reuse the normal registration path
+    return apiRegisterIndividual(formData);
+  } catch (err) {
+    return { success: false, error: err.message || 'Re-registration failed' };
+  }
+}
+
+/**
+ * Public status lookup used by the "your registration was rejected" popup.
+ * Works before login: pass the student's Registration ID and/or email.
+ */
+export async function apiGetRegistrationStatus({ studentId, email } = {}) {
+  const sid = String(studentId || '').trim();
+  const mail = String(email || '').trim();
+  if (!sid && !mail) return { success: false, error: 'Registration ID or email is required.' };
+  try {
+    const params = new URLSearchParams();
+    if (sid) params.set('studentId', sid);
+    if (mail) params.set('email', mail);
+    const res = await fetch(`${API_BASE}/registration/my-status?${params.toString()}`);
+    const data = await safeJson(res);
+    if (res && res.ok && data) return { success: true, ...data };
+    return { success: false, error: (data && data.error) || `Server responded ${res ? res.status : 'unknown'}` };
+  } catch (err) {
+    return { success: false, error: err.message || 'Could not load registration status.' };
   }
 }
 
