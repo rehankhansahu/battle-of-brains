@@ -82,6 +82,7 @@ export default function App() {
     if (h === '#student' && !getLoggedInStudent()) return true;
     return false;
   });
+  const [loginContext, setLoginContext] = useState(() => (window.location.hash === '#admin' ? 'admin' : 'student'));
   const [theme, setTheme] = useState(() => getStoredTheme());
 
   // Dynamic application state managed by Admin Panel
@@ -201,6 +202,7 @@ export default function App() {
       setIsAdminOpen(true);
       window.location.hash = '#admin';
     } else {
+      setLoginContext('admin');
       setIsLoginOpen(true);
     }
   };
@@ -225,6 +227,7 @@ export default function App() {
       setIsStudentPortalOpen(true);
       window.location.hash = '#student';
     } else {
+      setLoginContext('student');
       setIsLoginOpen(true);
     }
   };
@@ -247,6 +250,7 @@ export default function App() {
       window.location.hash = '#student';
       return;
     }
+    setLoginContext('student');
     setIsLoginOpen(true);
   };
 
@@ -353,12 +357,12 @@ export default function App() {
         subjects={subjects}
       />
 
-      {/* Single Unified Login Modal (Super Admin, Sub-Admin & Student) */}
+      {/* Sign In Modal (Admin Portal / Student Portal) */}
       <UnifiedLoginModal
         isOpen={isLoginOpen}
         onClose={handleCloseLogin}
         onLoginSuccess={handleUnifiedLoginSuccess}
-        onOpenRegister={handleOpenRegister}
+        loginContext={loginContext}
         currentTheme={theme}
       />
 
