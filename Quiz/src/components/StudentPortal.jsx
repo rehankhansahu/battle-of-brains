@@ -1503,7 +1503,7 @@ export default function StudentPortal({
   const goToRegisterAgain = () => {
     try { sessionStorage.removeItem('bob_rejected_popup_shown'); } catch {}
     handleLogout();
-    window.location.href = '/';
+    window.location.href = '/#register';
   };
 
   useEffect(() => {
@@ -5604,18 +5604,28 @@ export default function StudentPortal({
       {/* REJECTION POPUP MODAL ON #student */}
       {isPortalStudentRejected && (
         <div className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl bg-white text-slate-900 border-2 border-rose-300 shadow-2xl p-6 text-center space-y-4">
-            <div className="w-14 h-14 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+          <div className={`w-full max-w-md rounded-2xl border-2 shadow-2xl p-6 text-center space-y-4 ${
+            isDark
+              ? 'bg-slate-900 text-slate-100 border-rose-500/40'
+              : 'bg-white text-slate-900 border-rose-300'
+          }`}>
+            <div className={`w-14 h-14 rounded-2xl flex items-center justify-center mx-auto ${
+              isDark ? 'bg-rose-500/20 text-rose-400' : 'bg-rose-100 text-rose-600'
+            }`}>
               <AlertCircle className="w-8 h-8" />
             </div>
-            <h3 className="text-xl font-heading font-black text-rose-700">
-              Registration Rejected
+            <h3 className={`text-xl font-heading font-black ${isDark ? 'text-rose-400' : 'text-rose-700'}`}>
+              You Were Rejected
             </h3>
-            <p className="text-sm text-slate-600 leading-relaxed">
-              Sir ne aapki registration reject kar di hai. Baraye meherbani dobara sahi details ke saath register karein.
+            <p className={`text-sm leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+              Your registration has been rejected by the administrator. Please register again with accurate details.
             </p>
             {(studentStatus?.studentApproval?.notes || currentUser?.adminNotes) && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">
+              <div className={`p-3 rounded-xl border text-xs ${
+                isDark
+                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+                  : 'bg-rose-50 border-rose-200 text-rose-800'
+              }`}>
                 <strong>Reason:</strong> {studentStatus?.studentApproval?.notes || currentUser?.adminNotes}
               </div>
             )}

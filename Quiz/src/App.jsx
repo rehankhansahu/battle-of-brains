@@ -136,6 +136,17 @@ export default function App() {
     };
   }, []);
 
+  // Smooth-scroll directly to Registration section when redirected to #register
+  useEffect(() => {
+    if (window.location.hash === '#register') {
+      const t = setTimeout(() => {
+        document.getElementById('register')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 250);
+      return () => clearTimeout(t);
+    }
+    return undefined;
+  }, []);
+
   useEffect(() => {
     const handleHashChange = () => {
       if (window.location.hash === '#login') {

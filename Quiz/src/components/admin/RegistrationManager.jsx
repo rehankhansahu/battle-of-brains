@@ -452,7 +452,12 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
     try {
       const res = await apiUpdateRegistrationStatus(id, status, notes);
       if (res.success) {
-        setStatusMessage({ text: `Registration status updated to ${status}!`, isError: false });
+        if (status === 'Rejected') {
+          setRegistrations((prev) => prev.filter((r) => String(r.id) !== String(id)));
+          setStatusMessage({ text: 'Candidate rejected and removed from active list.', isError: false });
+        } else {
+          setStatusMessage({ text: `Registration status updated to ${status}!`, isError: false });
+        }
         if (status === 'Approved' && statusFilter === 'Pending') {
           // Switch to 'All' so newly approved candidate remains visible in table
           setStatusFilter('All');
@@ -1851,17 +1856,27 @@ COMSATS University Islamabad`
 
       {/* ACTION REASON / NOTE PROMPT MODAL (Reject or Request Correction) */}
       {actionPrompt && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fadeIn">
-          <div className="bg-[#0b1020] border border-blue-500/40 p-6 sm:p-7 max-w-md w-full rounded-2xl shadow-2xl relative space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-white/10">
-              <h4 className="font-heading font-bold text-white text-base">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-fadeIn">
+          <div className={`p-6 sm:p-7 max-w-md w-full rounded-2xl border shadow-2xl relative space-y-4 ${
+            isDark
+              ? 'bg-[#0b1020] border-blue-500/40 text-white'
+              : 'bg-white border-slate-200 text-slate-900'
+          }`}>
+            <div className={`flex items-center justify-between pb-3 border-b ${isDark ? 'border-white/10' : 'border-slate-200'}`}>
+              <h4 className={`font-heading font-bold text-base ${isDark ? 'text-white' : 'text-slate-900'}`}>
                 {actionPrompt.action === 'Rejected' ? 'Reject Registration' : 'Request Correction'}
               </h4>
-              <button onClick={() => setActionPrompt(null)} className="text-slate-400 hover:text-white"><X className="w-5 h-5" /></button>
+              <button
+                type="button"
+                onClick={() => setActionPrompt(null)}
+                className={`p-1 rounded-lg cursor-pointer ${isDark ? 'text-slate-400 hover:text-white hover:bg-white/10' : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100'}`}
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
 
-            <p className="text-xs text-slate-300">
-              Please enter the official reason or instruction for student <strong className="text-white">{actionPrompt.studentName}</strong>:
+            <p className={`text-xs ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+              Please enter the official reason or instruction for student <strong className={isDark ? 'text-white' : 'text-slate-900'}>{actionPrompt.studentName}</strong>:
             </p>
 
             <textarea
@@ -1869,21 +1884,27 @@ COMSATS University Islamabad`
               placeholder="e.g. Invalid Student ID provided or duplicate email address..."
               value={actionPrompt.note}
               onChange={(e) => setActionPrompt({ ...actionPrompt, note: e.target.value })}
-              className="w-full px-3.5 py-2.5 rounded-xl bg-black/50 border border-white/15 text-white text-xs focus:outline-none focus:border-blue-500"
+              className={`w-full px-3.5 py-2.5 rounded-xl border text-xs focus:outline-none focus:border-blue-500 ${
+                isDark
+                  ? 'bg-black/50 border-white/15 text-white placeholder-slate-500'
+                  : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400'
+              }`}
             />
 
             <div className="flex justify-end gap-2.5 pt-2">
               <button
                 type="button"
                 onClick={() => setActionPrompt(null)}
-                className="px-4 py-2 rounded-xl bg-white/10 text-slate-300 text-xs font-semibold"
+                className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
+                  isDark ? 'bg-white/10 text-slate-300 hover:bg-white/15' : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                }`}
               >
                 Cancel
               </button>
               <button
                 type="button"
                 onClick={() => handleStatusChange(actionPrompt.id, actionPrompt.action, actionPrompt.note)}
-                className={`px-5 py-2 rounded-xl text-white text-xs font-heading font-bold transition-colors ${
+                className={`px-5 py-2 rounded-xl text-white text-xs font-heading font-bold transition-colors cursor-pointer ${
                   actionPrompt.action === 'Rejected' ? 'bg-rose-600 hover:bg-rose-500' : 'bg-purple-600 hover:bg-purple-500'
                 }`}
               >

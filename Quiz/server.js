@@ -3364,6 +3364,7 @@ async function registerIndividualHandler(req, res) {
   }
 
   const db = readDB();
+  clearRejectedNotice(db, { studentId: cleanStudentId, email, mobile: cleanMobile });
   const cleanEmailInput = (email && email.trim()) ? email.trim().toLowerCase() : '';
   // If the student was previously Rejected, remove old rejected record(s) so they can re-register cleanly
   const rejectedMatches = (db.participants || []).filter((p) => {
@@ -4249,6 +4250,21 @@ app.get('/api/auth/me', authenticateJWT, async (req, res) => {
   }
 
   if (!found) {
+    const rej = findRejectedNotice(db, { id: cleanId, studentId: cleanSid, email: cleanEmail });
+    if (rej) {
+      return res.json({
+        role: 'participant',
+        user: {
+          id: rej.id || cleanId,
+          studentId: rej.studentId || cleanSid,
+          fullName: rej.fullName || cleanSid,
+          email: rej.email || cleanEmail,
+          registrationStatus: 'Rejected',
+          status: 'Rejected',
+          adminNotes: rej.reason || '',
+        },
+      });
+    }
     return res.status(404).json({ error: 'User profile not found.' });
   }
 
@@ -4481,6 +4497,59 @@ app.get('/api/registrations', requirePermission('manage_students', 'approve_regi
 });
 
 // Update Registration Status (Approve / Reject / Correction)
+function recordRejectedNotice(db, participant, reason = '') {
+  if (!participant) return;
+  if (!Array.isArray(db.rejectedNotices)) db.rejectedNotices = [];
+  const notice = {
+    id: participant.id || '',
+    studentId: String(participant.studentId || '').trim().toUpperCase(),
+    email: String(participant.email || '').trim().toLowerCase(),
+    mobile: normalizeMobile(participant.mobile || participant.phone),
+    fullName: participant.fullName || '',
+    reason: String(reason || '').trim(),
+    rejectedAt: new Date().toISOString(),
+  };
+  db.rejectedNotices = [
+    notice,
+    ...db.rejectedNotices.filter(
+      (n) =>
+        n &&
+        n.studentId !== notice.studentId &&
+        (!notice.email || n.email !== notice.email)
+    ),
+  ].slice(0, 200);
+}
+
+function findRejectedNotice(db, { id, studentId, email, mobile } = {}) {
+  const cid = String(id || '').trim().toUpperCase();
+  const csid = String(studentId || '').trim().toUpperCase();
+  const cmail = String(email || '').trim().toLowerCase();
+  const cmob = normalizeMobile(mobile || '');
+  return (db.rejectedNotices || []).find((n) =>
+    n &&
+    ((cid && String(n.id || '').toUpperCase() === cid) ||
+      (csid && n.studentId === csid) ||
+      (cmail && n.email === cmail) ||
+      (cmob && n.mobile === cmob))
+  ) || null;
+}
+
+function clearRejectedNotice(db, { id, studentId, email, mobile } = {}) {
+  if (!Array.isArray(db.rejectedNotices)) return;
+  const cid = String(id || '').trim().toUpperCase();
+  const csid = String(studentId || '').trim().toUpperCase();
+  const cmail = String(email || '').trim().toLowerCase();
+  const cmob = normalizeMobile(mobile || '');
+  db.rejectedNotices = db.rejectedNotices.filter((n) => {
+    if (!n) return false;
+    if (cid && String(n.id || '').toUpperCase() === cid) return false;
+    if (csid && n.studentId === csid) return false;
+    if (cmail && n.email === cmail) return false;
+    if (cmob && n.mobile === cmob) return false;
+    return true;
+  });
+}
+
 const handleUpdateRegistrationStatus = async (req, res) => {
   const targetIdParam = (req.body.id || req.params.id || '').trim();
   const { status, notes } = req.body;
@@ -4563,45 +4632,80 @@ const handleUpdateRegistrationStatus = async (req, res) => {
   const targetId = participants[index].id;
   const targetName = participants[index].fullName;
 
-  for (let i = 0; i < participants.length; i++) {
-    const p = participants[i];
-    if (
-      (targetId && p.id === targetId) ||
-      (targetStudentId && p.studentId === targetStudentId) ||
-      (targetEmail && p.email && p.email.toLowerCase() === targetEmail.toLowerCase()) ||
-      (targetName && p.fullName && p.fullName.toLowerCase() === targetName.toLowerCase())
-    ) {
-      participants[i].registrationStatus = status;
-      participants[i].status = status === 'Approved' ? 'Verified' : status;
-      if (notes !== undefined) participants[i].adminNotes = notes;
-      participants[i].updatedAt = new Date().toISOString();
+  const targetStudent = { ...participants[index] };
+  const removedIds = [];
+  if (status === 'Rejected') {
+    recordRejectedNotice(db, targetStudent, notes);
+    const remaining = [];
+    for (let i = 0; i < participants.length; i++) {
+      const p = participants[i];
+      const matches =
+        (targetId && p.id === targetId) ||
+        (targetStudentId && p.studentId === targetStudentId) ||
+        (targetEmail && p.email && p.email.toLowerCase() === targetEmail.toLowerCase()) ||
+        (targetName && p.fullName && p.fullName.toLowerCase() === targetName.toLowerCase());
+      if (matches) {
+        if (p.id) removedIds.push(p.id);
+      } else {
+        remaining.push(p);
+      }
     }
+    db.participants = remaining;
+  } else {
+    for (let i = 0; i < participants.length; i++) {
+      const p = participants[i];
+      if (
+        (targetId && p.id === targetId) ||
+        (targetStudentId && p.studentId === targetStudentId) ||
+        (targetEmail && p.email && p.email.toLowerCase() === targetEmail.toLowerCase()) ||
+        (targetName && p.fullName && p.fullName.toLowerCase() === targetName.toLowerCase())
+      ) {
+        participants[i].registrationStatus = status;
+        participants[i].status = status === 'Approved' ? 'Verified' : status;
+        if (notes !== undefined) participants[i].adminNotes = notes;
+        participants[i].updatedAt = new Date().toISOString();
+      }
+    }
+    db.participants = participants;
   }
-
-  db.participants = participants;
 
   // Sync admin registration notifications status & mark seen once reviewed
   if (Array.isArray(db.adminRegistrationNotifications)) {
-    db.adminRegistrationNotifications.forEach((n) => {
-      if (
+    if (status === 'Rejected') {
+      db.adminRegistrationNotifications = db.adminRegistrationNotifications.filter((n) => !(
         (targetId && n.participantId === targetId) ||
         (targetStudentId && n.studentId === targetStudentId) ||
         (targetEmail && n.email && n.email.toLowerCase() === targetEmail.toLowerCase())
-      ) {
-        n.registrationStatus = status;
-        n.seenByAdmin = true;
-        n.dismissedByAdmin = true;
-        n.reviewedAt = new Date().toISOString();
-      }
-    });
+      ));
+    } else {
+      db.adminRegistrationNotifications.forEach((n) => {
+        if (
+          (targetId && n.participantId === targetId) ||
+          (targetStudentId && n.studentId === targetStudentId) ||
+          (targetEmail && n.email && n.email.toLowerCase() === targetEmail.toLowerCase())
+        ) {
+          n.registrationStatus = status;
+          n.seenByAdmin = true;
+          n.dismissedByAdmin = true;
+          n.reviewedAt = new Date().toISOString();
+        }
+      });
+    }
   }
 
   await persistDB(db);
-  await syncParticipantToSupabase(participants[index]);
+  if (status === 'Rejected') {
+    if (removedIds.length > 0) {
+      await deleteParticipantsFromSupabase(removedIds).catch(() => {});
+    }
+  } else {
+    const updatedTarget = (db.participants || []).find((p) => p.id === targetId) || targetStudent;
+    await syncParticipantToSupabase(updatedTarget);
+  }
 
   // Send in-app notification to student
   addNotification(
-    participants[index].studentId,
+    targetStudentId,
     `Registration Status Update: ${status}`,
     `Your registration status is now ${status}. ${notes ? 'Note: ' + notes : ''}`,
     status === 'Approved' ? 'success' : status === 'Rejected' ? 'error' : 'warning'
@@ -4609,7 +4713,16 @@ const handleUpdateRegistrationStatus = async (req, res) => {
 
   addAuditLog(req.user.username, 'REGISTRATION_STATUS_CHANGED', 'participant', targetIdParam, { status, notes });
 
-  res.json({ success: true, participant: participants[index] });
+  res.json({
+    success: true,
+    removedOnReject: status === 'Rejected',
+    participant: {
+      ...targetStudent,
+      registrationStatus: status,
+      status: status === 'Approved' ? 'Verified' : status,
+      adminNotes: notes !== undefined ? notes : targetStudent.adminNotes,
+    },
+  });
 };
 
 // Bulk Update Registration Status (Bulk Approve / Reject / Correction)
@@ -7733,8 +7846,13 @@ app.get('/api/quiz/my-status', requireParticipant, async (req, res) => {
     }
   }
 
+  const rejectedNotice = !student
+    ? findRejectedNotice(db, { id: cleanId, studentId: cleanSid, email: cleanEmail })
+    : null;
   const isApproved = Boolean(student && (student.registrationStatus === 'Approved' || student.status === 'Verified' || student.status === 'Approved'));
-  const regStatus = isApproved ? 'Approved' : (student ? (student.registrationStatus || student.status || 'Pending') : 'Pending');
+  const regStatus = rejectedNotice
+    ? 'Rejected'
+    : (isApproved ? 'Approved' : (student ? (student.registrationStatus || student.status || 'Pending') : 'Pending'));
 
   const attempts = (db.attempts || []).filter((a) => {
     const aSid = (a.studentId || '').trim().toUpperCase();
@@ -7773,7 +7891,7 @@ app.get('/api/quiz/my-status', requireParticipant, async (req, res) => {
     studentApproval: {
       status: regStatus,
       isApproved,
-      notes: student?.adminNotes || '',
+      notes: rejectedNotice ? rejectedNotice.reason : (student?.adminNotes || ''),
     },
     student: student ? {
       id: student.id,
