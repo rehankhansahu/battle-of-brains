@@ -42,6 +42,28 @@ import {
   setStudentAuthToken 
 } from '../utils/api';
 
+// Popular / weak 7-digit keys that students cannot use
+const WEAK_RESET_KEYS = new Set([
+  '1234567',
+  '7654321',
+  '1111111',
+  '2222222',
+  '3333333',
+  '4444444',
+  '5555555',
+  '6666666',
+  '7777777',
+  '8888888',
+  '9999999',
+  '0000000',
+  '0123456',
+  '6543210',
+  '1122333',
+  '1212121',
+  '1231231',
+  '9876543',
+]);
+
 export default function Registration({ onParticipantRegistered, onOpenStudentPortal, isReadOnly = false, isManualReadOnly = false, liveQuizTitle = '' }) {
   // Top-level Registration Mode: 'individual' or 'team'
   const [mainMode, setMainMode] = useState('individual'); // 'individual' | 'team'
@@ -126,7 +148,6 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
   const [forgotError, setForgotError] = useState('');
   const [forgotResult, setForgotResult] = useState(null); // { password, mode, participant }
   const [copiedRecoveredPass, setCopiedRecoveredPass] = useState(false);
-
   // -------------------------------------------------------------
   // 2. TEAM CREATION FORM STATE (LEADER)
   // -------------------------------------------------------------
@@ -312,8 +333,9 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
     const cleanResetKey = String(indivForm.resetKey || '').trim();
     if (!/^\d{7}$/.test(cleanResetKey)) {
       newErrors.resetKey = '7-digit Reset Password/Key is required (exactly 7 digits, e.g. 4829103)';
+    } else if (WEAK_RESET_KEYS.has(cleanResetKey)) {
+      newErrors.resetKey = 'This 7-digit key is too common/popular. Please choose a different unique key.';
     }
-
     if (!indivForm.rulesAccepted) {
       newErrors.rulesAccepted = 'You must accept the championship rules and regulations';
     }

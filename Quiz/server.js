@@ -3337,6 +3337,31 @@ async function registerIndividualHandler(req, res) {
   if (!/^\d{7}$/.test(cleanResetKey)) {
     return res.status(400).json({ error: '7-digit Reset Password/Key is required (must be exactly 7 digits, e.g. 4829103).' });
   }
+  const WEAK_RESET_KEYS = new Set([
+    '1234567',
+    '7654321',
+    '1111111',
+    '2222222',
+    '3333333',
+    '4444444',
+    '5555555',
+    '6666666',
+    '7777777',
+    '8888888',
+    '9999999',
+    '0000000',
+    '0123456',
+    '6543210',
+    '1122333',
+    '1212121',
+    '1231231',
+    '9876543',
+  ]);
+  if (WEAK_RESET_KEYS.has(cleanResetKey)) {
+    return res.status(400).json({
+      error: 'This 7-digit key is too common/popular. Please choose a different unique key.',
+    });
+  }
 
   const db = readDB();
   const cleanReqId = String(registrationRequestId || '').trim().slice(0, 80) || null;
@@ -3348,6 +3373,21 @@ async function registerIndividualHandler(req, res) {
     return res.status(409).json({ error: `Registration ID "${cleanStudentId}" is already registered. If this is you, please log in with your ID and password instead of registering again.` });
   }
   const participants = db.participants || [];
+
+  // Enforce unique 7-digit Reset Key across all registered students
+  const duplicateResetKey = participants.some((p) => {
+    if (!p || !p.resetKeyHash) return false;
+    try {
+      return bcrypt.compareSync(cleanResetKey, p.resetKeyHash);
+    } catch {
+      return false;
+    }
+  });
+  if (duplicateResetKey) {
+    return res.status(400).json({
+      error: 'This 7-digit Reset Key is already used by another student. Please choose a different key.',
+    });
+  }
 
   // Enforce unique Registration ID
   const duplicateStudentId = participants.find(
