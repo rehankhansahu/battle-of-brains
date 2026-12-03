@@ -761,18 +761,6 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
                     <span>{bulkApproving ? 'Approving...' : `Approve All Pending (${stats.pending})`}</span>
                   </button>
                 )}
-                {canManageStudents && statsSource.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleDeleteAllStudents}
-                    disabled={bulkDeleting}
-                    className="px-3.5 py-2 rounded-xl bg-rose-600/10 hover:bg-rose-600/20 text-rose-500 border border-rose-500/30 text-xs font-heading font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-                    title="Delete all registered students"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>{bulkDeleting ? 'Deleting...' : `Delete All (${statsSource.length})`}</span>
-                  </button>
-                )}
                 <button
                   onClick={exportCSV}
                   className="px-3.5 py-2 rounded-xl bg-blue-600/10 hover:bg-blue-600/20 text-blue-400 border border-blue-500/30 text-xs font-heading font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
@@ -950,17 +938,6 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
                     <span>{bulkApproving ? 'Approving...' : `Approve Selected (${selectedForBulkDelete.length})`}</span>
                   </button>
                 )}
-                {canManageStudents && (
-                  <button
-                    type="button"
-                    onClick={handleBulkDeleteSelected}
-                    disabled={bulkDeleting || bulkApproving}
-                    className="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-xs font-heading font-bold flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>{bulkDeleting ? 'Deleting...' : `Delete Selected (${selectedForBulkDelete.length})`}</span>
-                  </button>
-                )}
               </div>
             </div>
           )}
@@ -1123,18 +1100,6 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
                               title="Edit Student Info"
                             >
                               <Pencil className="w-3.5 h-3.5" />
-                            </button>)}
-
-                            {canManageStudents && (<button
-                              onClick={() => handleDeleteStudent(student)}
-                              className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
-                                isDark
-                                  ? 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-400'
-                                  : 'bg-rose-50 hover:bg-rose-100 text-rose-600'
-                              }`}
-                              title="Delete Student"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
                             </button>)}
 
                             {canApprove && status !== 'Approved' && (

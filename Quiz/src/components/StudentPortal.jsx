@@ -1413,6 +1413,7 @@ export default function StudentPortal({
     apiStudentLogin(demoStudentId, demoPassword).then((res) => {
       setIsLoggingIn(false);
       if (res.success && res.user) {
+        try { sessionStorage.removeItem('bob_rejected_popup_shown'); } catch {}
         setCurrentUser(res.user);
         setLoggedInStudent(res.user);
         if (res.token) setStudentAuthToken(res.token);
@@ -1441,6 +1442,7 @@ export default function StudentPortal({
     try {
       const res = await apiStudentLogin(identifier.trim(), password);
       if (res.success && res.user) {
+        try { sessionStorage.removeItem('bob_rejected_popup_shown'); } catch {}
         setCurrentUser(res.user);
         setLoggedInStudent(res.user);
         if (res.token) setStudentAuthToken(res.token);
@@ -1485,6 +1487,37 @@ export default function StudentPortal({
     setActiveTab('quiz');
     onClose && onClose();
   };
+
+  const isPortalStudentRejected = Boolean(
+    currentUser &&
+    currentUser.registrationStatus !== 'Approved' &&
+    currentUser.status !== 'Verified' &&
+    !studentStatus?.isApproved &&
+    (
+      currentUser.registrationStatus === 'Rejected' ||
+      studentStatus?.registrationStatus === 'Rejected' ||
+      studentStatus?.studentApproval?.status === 'Rejected'
+    )
+  );
+
+  const goToRegisterAgain = () => {
+    try { sessionStorage.removeItem('bob_rejected_popup_shown'); } catch {}
+    handleLogout();
+    window.location.href = '/';
+  };
+
+  useEffect(() => {
+    if (!isPortalStudentRejected) return;
+    try {
+      const marker = String(currentUser?.studentId || '1');
+      const seenBefore = sessionStorage.getItem('bob_rejected_popup_shown');
+      if (seenBefore === marker) {
+        goToRegisterAgain();
+      } else {
+        sessionStorage.setItem('bob_rejected_popup_shown', marker);
+      }
+    } catch {}
+  }, [isPortalStudentRejected, currentUser?.studentId]);
 
   const handleResetPassword = async (e) => {
     e.preventDefault();
@@ -5567,6 +5600,35 @@ export default function StudentPortal({
           </div>
         );
       })()}
+
+      {/* REJECTION POPUP MODAL ON #student */}
+      {isPortalStudentRejected && (
+        <div className="fixed inset-0 z-[95] flex items-center justify-center p-4 bg-slate-950/85 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl bg-white text-slate-900 border-2 border-rose-300 shadow-2xl p-6 text-center space-y-4">
+            <div className="w-14 h-14 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+              <AlertCircle className="w-8 h-8" />
+            </div>
+            <h3 className="text-xl font-heading font-black text-rose-700">
+              Registration Rejected
+            </h3>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              Sir ne aapki registration reject kar di hai. Baraye meherbani dobara sahi details ke saath register karein.
+            </p>
+            {(studentStatus?.studentApproval?.notes || currentUser?.adminNotes) && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">
+                <strong>Reason:</strong> {studentStatus?.studentApproval?.notes || currentUser?.adminNotes}
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={goToRegisterAgain}
+              className="w-full py-3 px-5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-heading font-black text-sm shadow-lg cursor-pointer"
+            >
+              Register Again
+            </button>
+          </div>
+        </div>
+      )}
 
     </div>
   );

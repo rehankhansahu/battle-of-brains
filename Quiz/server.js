@@ -3364,13 +3364,36 @@ async function registerIndividualHandler(req, res) {
   }
 
   const db = readDB();
+  const cleanEmailInput = (email && email.trim()) ? email.trim().toLowerCase() : '';
+  // If the student was previously Rejected, remove old rejected record(s) so they can re-register cleanly
+  const rejectedMatches = (db.participants || []).filter((p) => {
+    const isRejected = p && (p.registrationStatus === 'Rejected' || p.status === 'Rejected');
+    if (!isRejected) return false;
+    return (
+      (p.studentId && String(p.studentId).trim().toUpperCase() === cleanStudentId) ||
+      (cleanMobile && normalizeMobile(p.mobile || p.phone) === cleanMobile) ||
+      (cleanEmailInput && p.email && p.email.trim().toLowerCase() === cleanEmailInput)
+    );
+  });
+  if (rejectedMatches.length > 0) {
+    const rmIds = new Set(rejectedMatches.map((r) => r.id));
+    db.participants = (db.participants || []).filter((p) => !rmIds.has(p.id));
+    await deleteParticipantsFromSupabase([...rmIds]).catch(() => {});
+  }
+
   const cleanReqId = String(registrationRequestId || '').trim().slice(0, 80) || null;
   const existingReg = await findExistingRegistration(db, { studentId: cleanStudentId, email });
-  if (isSameRegistrationReplay(existingReg, { studentId: cleanStudentId, password, registrationRequestId: cleanReqId, email })) {
-    return registrationReplayResponse(res, existingReg);
-  }
-  if (existingReg && String(existingReg.studentId || '').trim().toUpperCase() === cleanStudentId) {
-    return res.status(409).json({ error: `Registration ID "${cleanStudentId}" is already registered. If this is you, please log in with your ID and password instead of registering again.` });
+  const existingIsRejected = existingReg && (existingReg.registrationStatus === 'Rejected' || existingReg.status === 'Rejected');
+  if (existingIsRejected) {
+    db.participants = (db.participants || []).filter((p) => p.id !== existingReg.id);
+    await deleteParticipantsFromSupabase([existingReg.id]).catch(() => {});
+  } else {
+    if (isSameRegistrationReplay(existingReg, { studentId: cleanStudentId, password, registrationRequestId: cleanReqId, email })) {
+      return registrationReplayResponse(res, existingReg);
+    }
+    if (existingReg && String(existingReg.studentId || '').trim().toUpperCase() === cleanStudentId) {
+      return res.status(409).json({ error: `Registration ID "${cleanStudentId}" is already registered. If this is you, please log in with your ID and password instead of registering again.` });
+    }
   }
   const participants = db.participants || [];
 
