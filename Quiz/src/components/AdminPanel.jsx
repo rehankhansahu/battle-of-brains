@@ -6150,38 +6150,6 @@ export default function AdminPanel({
                 </div>
               </div>
 
-              {/* Topic / Quiz Set / Date Tag */}
-              <div>
-                <div className="flex items-center justify-between gap-2 mb-1">
-                  <label className="block text-xs font-bold text-slate-500">
-                    Quiz Set / Topic / Date Tag (Optional — lets you create Set-wise or Date-wise quizzes)
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const today = new Date().toISOString().slice(0, 10);
-                      setEditingQuestion({ ...editingQuestion, questionSet: today, topic: today });
-                    }}
-                    className="text-[11px] font-bold text-purple-500 hover:text-purple-400 cursor-pointer shrink-0"
-                  >
-                    + Today ({new Date().toISOString().slice(0, 10)})
-                  </button>
-                </div>
-                <input
-                  type="text"
-                  list="subject-set-suggestions"
-                  value={editingQuestion.questionSet || editingQuestion.topic || ''}
-                  onChange={(e) => setEditingQuestion({ ...editingQuestion, questionSet: e.target.value, topic: e.target.value })}
-                  placeholder="e.g. 2026-12-01, Quiz Set 1, XSS & CSRF, Lecture 3..."
-                  className={`w-full px-3 py-2 rounded-xl border text-xs focus:outline-none ${inputTheme}`}
-                />
-                <datalist id="subject-set-suggestions">
-                  {modalTopicSuggestions.map((topicName) => (
-                    <option key={topicName} value={topicName} />
-                  ))}
-                </datalist>
-              </div>
-
               {/* Question Statement */}
               <div>
                 <label className="block text-xs font-bold text-slate-500 mb-1">Question Statement / Problem Prompt</label>
