@@ -22,7 +22,7 @@ import {
   getAdminAuth,
   getLoggedInStudent
 } from './utils/storage';
-import { apiGetCompetition, apiGetParticipants } from './utils/api';
+import { apiGetCompetition, apiGetMe, apiGetParticipants } from './utils/api';
 import { LogIn } from 'lucide-react';
 
 class ErrorBoundary extends React.Component {
@@ -174,9 +174,27 @@ export default function App() {
 
     window.addEventListener('hashchange', handleHashChange);
     window.addEventListener('keydown', handleAdminKey);
+    const onAdminSessionExpired = () => {
+      // Keep AdminPanel open on its login screen so the user sees why they were logged out
+      setIsAdminOpen(true);
+    };
+    const onStudentSessionExpired = () => {
+      // Keep StudentPortal open on its login screen so the user sees the forced-logout message
+      if (window.location.hash === '#student') setIsStudentPortalOpen(true);
+    };
+    window.addEventListener('bob_admin_session_expired', onAdminSessionExpired);
+    window.addEventListener('bob_student_session_expired', onStudentSessionExpired);
+
+    // Validate persisted session on mount so invalidated tokens from another device don't linger
+    if (getAdminAuth() || getLoggedInStudent()) {
+      apiGetMe().catch(() => {});
+    }
+
     return () => {
       window.removeEventListener('hashchange', handleHashChange);
       window.removeEventListener('keydown', handleAdminKey);
+      window.removeEventListener('bob_admin_session_expired', onAdminSessionExpired);
+      window.removeEventListener('bob_student_session_expired', onStudentSessionExpired);
     };
   }, []);
 

@@ -91,6 +91,7 @@ import {
 } from '../utils/storage';
 import { 
   apiAdminLogin,
+  apiAdminLogout,
   apiGetAdminProfile,
   apiGetAdminMe,
   apiUpdateMyAdminAccount,
@@ -208,35 +209,60 @@ export default function AdminPanel({
   // null = unknown, otherwise { cloudSync, serverless, changesPersist } from the server
   const [storageStatus, setStorageStatus] = useState(null);
 
-  // Keep the admin's permissions current (the super admin can change or disable a sub-admin at any time)
+  // Keep the admin session & permissions verified (forces instant logout if admin logs in elsewhere)
   useEffect(() => {
     if (!isAuthenticated) return;
     let cancelled = false;
+    let inFlight = false;
     const refresh = async () => {
-      const res = await apiGetAdminMe();
-      if (cancelled) return;
-      if (res.success) {
-        if (res.storage) setStorageStatus(res.storage);
-        const latestProfile = getAdminProfile();
-        setAdminProfileState(latestProfile);
-        if (latestProfile?.username || latestProfile?.email) {
-          const activeUser = latestProfile.username || latestProfile.email;
-          setAdminUsername(activeUser);
-          setAdminEmailInput(activeUser);
+      if (cancelled || inFlight || document.hidden) return;
+      inFlight = true;
+      try {
+        const res = await apiGetAdminMe();
+        if (cancelled) return;
+        if (res.success) {
+          if (res.storage) setStorageStatus(res.storage);
+          const latestProfile = getAdminProfile();
+          setAdminProfileState(latestProfile);
+          if (latestProfile?.username || latestProfile?.email) {
+            const activeUser = latestProfile.username || latestProfile.email;
+            setAdminUsername(activeUser);
+            setAdminEmailInput(activeUser);
+          }
+        } else if (res.accountDisabled) {
+          setAdminProfile(null);
+          setAdminProfileState(null);
+          setIsAuthenticated(false);
+          setAdminAuth(false);
+          setAuthError(res.error || 'Your sub-admin account has been disabled.');
         }
-      } else if (res.accountDisabled) {
+      } finally {
+        inFlight = false;
+      }
+    };
+    refresh();
+    const timer = setInterval(refresh, 6000);
+    const onFocusOrVisible = () => {
+      if (!document.hidden) refresh();
+    };
+    const onStorage = (e) => {
+      if (e.key === 'bob_admin_jwt_token' && !e.newValue) {
         setAdminProfile(null);
         setAdminProfileState(null);
         setIsAuthenticated(false);
         setAdminAuth(false);
-        setAuthError(res.error || 'Your sub-admin account has been disabled.');
+        setAuthError('Signed out in another tab.');
       }
     };
-    refresh();
-    const timer = setInterval(refresh, 60000);
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    window.addEventListener('storage', onStorage);
     return () => {
       cancelled = true;
       clearInterval(timer);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      window.removeEventListener('storage', onStorage);
     };
   }, [isAuthenticated]);
 
@@ -1239,6 +1265,7 @@ export default function AdminPanel({
   };
 
   const handleLogout = () => {
+    try { apiAdminLogout(); } catch {}
     setAdminProfile(null);
     setAdminProfileState(null);
     setIsAuthenticated(false);

@@ -208,6 +208,30 @@ export const setStudentAuthToken = (token) => {
   } catch {}
 };
 
+function dispatchStudentSessionExpired(message) {
+  setStudentAuthToken('');
+  setLoggedInStudent(null);
+  try {
+    window.dispatchEvent(new CustomEvent('bob_student_session_expired', {
+      detail: {
+        message: message || 'You were logged out because your account signed in from another device or browser.',
+      },
+    }));
+  } catch {}
+}
+
+function dispatchAdminSessionExpired(message) {
+  setAdminAuthToken('');
+  setAdminAuth(false);
+  try {
+    window.dispatchEvent(new CustomEvent('bob_admin_session_expired', {
+      detail: {
+        message: message || 'Session expired. Please sign in again.',
+      },
+    }));
+  } catch {}
+}
+
 // Active Auth Header (Picks Admin token if available, else Student token)
 export const getActiveAuthHeader = () => {
   const adminToken = getAdminAuthToken();
@@ -331,6 +355,23 @@ export async function apiAdminLogin(username, passcode) {
   }
 }
 
+export async function apiAdminLogout() {
+  try {
+    const token = getAdminAuthToken();
+    if (!token) return { success: true };
+    const res = await fetch(`${API_BASE}/auth/admin-logout`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+    });
+    return await safeJson(res);
+  } catch (err) {
+    return { success: false, error: err.message };
+  }
+}
+
 export async function apiUnifiedLogin(identifier, password) {
   const cleanIdent = String(identifier || '').trim();
   const cleanPass = String(password || '');
@@ -404,6 +445,48 @@ export async function apiUnifiedLogin(identifier, password) {
   }
 
   return { success: false, error: 'Invalid credentials. Please check your email and password.' };
+}
+
+export async function apiLoginWithKey(resetKey) {
+  const cleanKey = String(resetKey || '').trim();
+  if (!/^\d{7}$/.test(cleanKey)) {
+    return { success: false, error: 'Please enter a valid 7-digit access key.' };
+  }
+  try {
+    const res = await fetchWithTimeoutAndRetry(
+      `${API_BASE}/auth/login-with-key`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ resetKey: cleanKey }),
+      },
+      { timeoutMs: 30000, retries: 1 }
+    );
+    const data = await safeJson(res);
+    if (res && res.ok && data && data.success && data.user) {
+      try { sessionStorage.removeItem('bob_rejected_popup_shown'); } catch {}
+      setAdminAuth(false);
+      setAdminProfile(null);
+      setAdminAuthToken('');
+      if (data.token) setStudentAuthToken(data.token);
+      setLoggedInStudent(data.user);
+      try {
+        saveParticipant(data.user);
+        localStorage.setItem('bob_participants_updated', Date.now().toString());
+        window.dispatchEvent(new CustomEvent('bob_participants_updated', { detail: data.user }));
+      } catch {}
+      return { success: true, user: data.user, token: data.token };
+    }
+    if (res && data && data.error) {
+      return { success: false, error: data.error };
+    }
+    if (!res) {
+      return { success: false, error: 'Unable to reach the server. Please check your connection and try again.' };
+    }
+    return { success: false, error: 'Invalid 7-digit key. Please check and try again.' };
+  } catch (err) {
+    return { success: false, error: err.message || 'Connection error.' };
+  }
 }
 
 export async function apiRecoverPasswordWithKey({ identifier, resetKey, newPassword }) {
@@ -482,13 +565,7 @@ async function adminRequest(path, { method = 'GET', body } = {}) {
       res.status === 401 ||
       (res.status === 403 && /expired|invalid.*token|token.*required|access denied/i.test(data?.error || ''))
     ) {
-      setAdminAuthToken('');
-      setAdminAuth(false);
-      try {
-        window.dispatchEvent(new CustomEvent('bob_admin_session_expired', {
-          detail: { message: 'Session expired. Please sign in again.' }
-        }));
-      } catch {}
+      dispatchAdminSessionExpired(data?.error || 'Session expired. Please sign in again.');
     }
     return { success: false, status: res.status, ...(data || {}), error: (data && data.error) || `Server responded ${res.status}` };
   } catch (err) {
@@ -786,11 +863,16 @@ export async function apiGetMe() {
     try {
       res = await fetch(`${API_BASE}/auth/me`, { headers });
     } catch {}
-    if (res && res.ok) {
+    if (res) {
       const data = await safeJson(res);
-      if (data && data.user) return data;
+      if (res.ok && data && data.user) return data;
+      if (res.status === 401 || (res.status === 403 && data?.sessionInvalidated)) {
+        if (getAdminAuthToken()) dispatchAdminSessionExpired(data?.error);
+        if (getStudentAuthToken()) dispatchStudentSessionExpired(data?.error);
+        return null;
+      }
     }
-    // Fallback to local session
+    // Fallback to local session ONLY on network/5xx error
     const student = getLoggedInStudent();
     if (student) return { user: student, role: 'student' };
     const adminToken = getAdminAuthToken();
@@ -840,12 +922,14 @@ export async function apiGetStudentMe() {
         const res = await fetch(`${API_BASE}/auth/me`, {
           headers: { Authorization: `Bearer ${getStudentAuthToken()}` }
         });
-        if (res && res.ok) {
-          const data = await safeJson(res);
-          if (data && data.user && data.role === 'participant') {
-            setLoggedInStudent(data.user);
-            return data;
-          }
+        const data = await safeJson(res);
+        if (res && res.ok && data && data.user && data.role === 'participant') {
+          setLoggedInStudent(data.user);
+          return data;
+        }
+        if (res && (res.status === 401 || (res.status === 403 && data?.sessionInvalidated))) {
+          dispatchStudentSessionExpired(data?.error);
+          return null;
         }
       } catch {}
     }
@@ -2169,6 +2253,9 @@ async function studentRequest(path, { method = 'GET', body } = {}) {
     });
     const data = await safeJson(res);
     if (res.ok && data && data.success !== false) return { success: true, ...data };
+    if (res.status === 401 || (res.status === 403 && data?.sessionInvalidated)) {
+      dispatchStudentSessionExpired(data?.error);
+    }
     return { success: false, status: res.status, error: (data && data.error) || `Server responded ${res.status}` };
   } catch (err) {
     return { success: false, error: 'Could not reach the server. Check your connection.' };
@@ -2247,8 +2334,13 @@ export async function apiGetStudentQuizStatus() {
       const res = await fetch(`${API_BASE}/quiz/my-status`, {
         headers: { Authorization: `Bearer ${getStudentAuthToken()}` },
       });
+      const data = await safeJson(res);
       if (res.ok) {
-        return await safeJson(res);
+        return data;
+      }
+      if (res.status === 401 || (res.status === 403 && data?.sessionInvalidated)) {
+        dispatchStudentSessionExpired(data?.error);
+        return null;
       }
     }
   } catch {}
@@ -4395,7 +4487,12 @@ export async function apiSendStudentHeartbeat(studentId) {
       },
       body: JSON.stringify({ studentId }),
     });
-    return await safeJson(res);
+    const data = await safeJson(res);
+    if (res && (res.status === 401 || (res.status === 403 && data?.sessionInvalidated))) {
+      dispatchStudentSessionExpired(data?.error);
+      return { success: false, sessionExpired: true, ...(data || {}) };
+    }
+    return data;
   } catch (err) {
     return { success: false, error: err.message };
   }
@@ -4403,9 +4500,13 @@ export async function apiSendStudentHeartbeat(studentId) {
 
 export async function apiStudentLogout(studentId) {
   try {
+    const token = getStudentAuthToken();
     const res = await fetch(`${API_BASE}/auth/student-logout`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       body: JSON.stringify({ studentId }),
     });
     return await safeJson(res);

@@ -38,8 +38,8 @@ export default function Hero({
     },
     {
       value: '7-Digit',
-      label: 'Reset Key',
-      detail: 'Instant password & quiz recovery',
+      label: 'Access Key',
+      detail: 'Instant 7-digit key portal login',
     },
   ];
   const handleLoginClick = onOpenLogin || onOpenStudentPortal;

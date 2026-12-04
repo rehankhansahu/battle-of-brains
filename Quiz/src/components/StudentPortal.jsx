@@ -56,7 +56,7 @@ import {
 } from 'lucide-react';
 import { 
   apiStudentLogin, 
-  apiStudentResetPassword, 
+  apiLoginWithKey,
   apiGetStudentQuizStatus, 
   apiGetStudentQuizzes,
   apiGetCompetition,
@@ -142,7 +142,7 @@ export default function StudentPortal({
 }) {
   const [currentUser, setCurrentUser] = useState(() => getLoggedInStudent());
   const prevUserKeyRef = useRef(null); // track studentId+registrationStatus to avoid redundant reloads
-  const [authMode, setAuthMode] = useState('login'); // 'login', 'forgot'
+  const [authMode, setAuthMode] = useState('login'); // 'login', 'keyLogin'
   const [activeTab, setActiveTab] = useState('quiz'); // 'quiz' first on login: announced & live quizzes immediately visible
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
@@ -189,11 +189,9 @@ export default function StudentPortal({
   const [loginError, setLoginError] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
-  // Reset Password States
-  const [resetId, setResetId] = useState('');
-  const [resetEmail, setResetEmail] = useState('');
-  const [resetPass, setResetPass] = useState('');
-  const [resetMessage, setResetMessage] = useState({ text: '', isError: false });
+  // 7-Digit Key Login States
+  const [keyLoginInput, setKeyLoginInput] = useState('');
+  const [isKeyLoggingIn, setIsKeyLoggingIn] = useState(false);
 
   // Dashboard Data States
   const [studentStatus, setStudentStatus] = useState(null);
@@ -1083,18 +1081,32 @@ export default function StudentPortal({
   const [, setSyncTick] = useState(0);
   useEffect(() => {
     const handleStorageUpdate = (e) => {
-      if (
-        e.key === 'bob_questions' || 
-        e.key?.startsWith('bob_student_results_') || 
-        e.key === 'bob_retake_permissions' ||
-        e.key === 'bob_participants_updated' ||
-        e.key === 'bob_registered_participants_v2' ||
-        e.key === 'bob_student_session'
-      ) {
-        setSyncTick((prev) => prev + 1);
-        checkRetakeStatus(1);
-        loadStudentDashboardData();
+    if (
+      e.key === 'bob_questions' || 
+      e.key?.startsWith('bob_student_results_') || 
+      e.key === 'bob_retake_permissions' ||
+      e.key === 'bob_participants_updated' ||
+      e.key === 'bob_registered_participants_v2' ||
+      e.key === 'bob_student_session'
+    ) {
+      setSyncTick((prev) => prev + 1);
+      checkRetakeStatus(1);
+      loadStudentDashboardData();
+    }
+    if (e.key === 'bob_student_jwt_token' && currentUser) {
+      const nextToken = e.newValue || '';
+      if (!nextToken) {
+        stopContinuousExamBeep();
+        setExamLockState(null);
+        examLockRef.current = null;
+        exitFullScreen();
+        setActiveQuizAttempt(null);
+        setCurrentUser(null);
+        setLoggedInStudent(null);
+        setAuthMode('login');
+        setLoginError('You were signed out in another tab.');
       }
+    }
     };
     const handleCustomSync = () => {
       loadStudentDashboardData();
@@ -1108,6 +1120,52 @@ export default function StudentPortal({
       window.removeEventListener('bob_student_status_changed', handleCustomSync);
     };
   }, [currentUser]);
+
+  // Single-session enforcement: periodic heartbeat + instant forced logout if logged in elsewhere
+  useEffect(() => {
+    const handleSessionExpired = (e) => {
+      stopContinuousExamBeep();
+      setExamLockState(null);
+      examLockRef.current = null;
+      quizEndingRef.current = true;
+      exitFullScreen();
+      setActiveQuizAttempt(null);
+      setStudentStatus(null);
+      setCurrentUser(null);
+      setLoggedInStudent(null);
+      setStudentAuthToken('');
+      setAuthMode('login');
+      setLoginError(e?.detail?.message || 'You were logged out because your account signed in from another device or browser.');
+    };
+    window.addEventListener('bob_student_session_expired', handleSessionExpired);
+    return () => window.removeEventListener('bob_student_session_expired', handleSessionExpired);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen || !currentUser?.studentId) return;
+    let hbInFlight = false;
+    const pingSession = async () => {
+      if (hbInFlight || document.hidden) return;
+      hbInFlight = true;
+      try {
+        await apiSendStudentHeartbeat(currentUser.studentId);
+      } finally {
+        hbInFlight = false;
+      }
+    };
+    pingSession();
+    const hbInterval = setInterval(pingSession, 6000);
+    const onFocusOrVisible = () => {
+      if (!document.hidden) pingSession();
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      clearInterval(hbInterval);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, [isOpen, currentUser?.studentId]);
 
   // Periodic background check so when Admin approves, dashboard updates live within seconds
   useEffect(() => {
@@ -1519,34 +1577,33 @@ export default function StudentPortal({
     } catch {}
   }, [isPortalStudentRejected, currentUser?.studentId]);
 
-  const handleResetPassword = async (e) => {
-    e.preventDefault();
-    setResetMessage({ text: '', isError: false });
-    if (!resetId.trim() || !resetEmail.trim() || !resetPass.trim()) {
-      setResetMessage({ text: 'All fields are required.', isError: true });
-      return;
-    }
-    if (resetPass.length < 6) {
-      setResetMessage({ text: 'New password must be at least 6 characters.', isError: true });
+  const handleKeyLogin = async (e) => {
+    e?.preventDefault();
+    setLoginError('');
+    const cleanKey = keyLoginInput.trim();
+    if (!/^\d{7}$/.test(cleanKey)) {
+      setLoginError('Please enter your exact 7-digit access key.');
       return;
     }
 
+    setIsKeyLoggingIn(true);
     try {
-      const res = await apiStudentResetPassword(resetId.trim(), resetEmail.trim(), resetPass.trim());
-      if (!res.success) {
-        setResetMessage({ text: res.error || 'Password reset failed.', isError: true });
-        return;
-      }
-      setResetMessage({ text: 'Password reset successfully! You can now log in.', isError: false });
-      setResetId('');
-      setResetEmail('');
-      setResetPass('');
-      setTimeout(() => {
+      const res = await apiLoginWithKey(cleanKey);
+      if (res && res.success && res.user) {
+        try { sessionStorage.removeItem('bob_rejected_popup_shown'); } catch {}
+        setCurrentUser(res.user);
+        setLoggedInStudent(res.user);
+        if (res.token) setStudentAuthToken(res.token);
+        setKeyLoginInput('');
         setAuthMode('login');
-        setResetMessage({ text: '', isError: false });
-      }, 2000);
+        setActiveTab('quiz');
+      } else {
+        setLoginError(res?.error || 'Invalid 7-digit key. Please check and try again.');
+      }
     } catch (err) {
-      setResetMessage({ text: err.message || 'Error connecting to reset service.', isError: true });
+      setLoginError(err?.message || 'Error connecting to login service.');
+    } finally {
+      setIsKeyLoggingIn(false);
     }
   };
 
@@ -2534,10 +2591,11 @@ export default function StudentPortal({
 
                     <button
                       type="button"
-                      onClick={() => setAuthMode('forgot')}
-                      className="text-xs font-semibold text-slate-600 hover:text-sky-600 transition-colors cursor-pointer"
+                      onClick={() => { setLoginError(''); setAuthMode('keyLogin'); }}
+                      className="text-xs font-semibold text-amber-600 hover:text-amber-700 transition-colors cursor-pointer inline-flex items-center gap-1"
                     >
-                      Forgot Password?
+                      <KeyRound className="w-3.5 h-3.5" />
+                      <span>Login with 7-Digit Key</span>
                     </button>
                   </div>
 
@@ -2552,62 +2610,42 @@ export default function StudentPortal({
                   </button>
                 </form>
               ) : (
-                /* Forgot Password Form */
-                <form onSubmit={handleResetPassword} className="space-y-3.5">
-                  {resetMessage.text && (
-                    <div className={`p-3 rounded-2xl text-xs flex items-center gap-2 ${
-                      resetMessage.isError ? 'bg-rose-50 border border-rose-200 text-rose-700' : 'bg-emerald-50 border border-emerald-200 text-emerald-700'
-                    }`}>
-                      <AlertCircle className="w-4 h-4 shrink-0" />
-                      <span>{resetMessage.text}</span>
-                    </div>
-                  )}
+                /* 7-Digit Key Direct Login Form */
+                <form onSubmit={handleKeyLogin} className="space-y-4">
+                  <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs leading-relaxed flex items-start gap-2">
+                    <KeyRound className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <span>Enter the 7-digit access key you created during registration to log directly into your Student Portal.</span>
+                  </div>
                   <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Student Registration ID</label>
+                    <label className="block text-xs font-bold text-slate-700 mb-1.5">
+                      7-Digit Access Key <span className="text-rose-500">*</span>
+                    </label>
                     <input
                       type="text"
-                      value={resetId}
-                      onChange={(e) => setResetId(e.target.value)}
-                      placeholder="e.g. SP24-BSE-043"
-                      className="w-full px-4 py-3 rounded-2xl bg-[#f2f6fa] border border-slate-200/80 text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500/20"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">Registered University Email</label>
-                    <input
-                      type="email"
-                      value={resetEmail}
-                      onChange={(e) => setResetEmail(e.target.value)}
-                      placeholder="e.g. student@cuilahore.edu.pk"
-                      className="w-full px-4 py-3 rounded-2xl bg-[#f2f6fa] border border-slate-200/80 text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500/20"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">New Strong Password</label>
-                    <input
-                      type="password"
-                      value={resetPass}
-                      onChange={(e) => setResetPass(e.target.value)}
-                      placeholder="Min 6 characters"
-                      className="w-full px-4 py-3 rounded-2xl bg-[#f2f6fa] border border-slate-200/80 text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-sky-500/20"
+                      inputMode="numeric"
+                      maxLength={7}
+                      value={keyLoginInput}
+                      onChange={(e) => setKeyLoginInput(e.target.value.replace(/\D/g, '').slice(0, 7))}
+                      placeholder="e.g. 4829103"
+                      className="w-full px-4 py-3.5 rounded-2xl bg-[#f2f6fa] border border-slate-200/80 text-slate-900 text-base font-mono tracking-widest font-bold text-center focus:bg-white focus:border-amber-500 focus:ring-4 focus:ring-amber-500/10 focus:outline-none transition-all placeholder:text-slate-400"
                       required
                     />
                   </div>
                   <div className="flex gap-2.5 pt-2">
                     <button
                       type="button"
-                      onClick={() => setAuthMode('login')}
+                      onClick={() => { setLoginError(''); setAuthMode('login'); }}
                       className="w-1/2 py-3 rounded-2xl bg-slate-100 text-slate-700 text-xs font-bold hover:bg-slate-200 transition-colors cursor-pointer"
                     >
-                      Cancel
+                      Password Login
                     </button>
                     <button
                       type="submit"
-                      className="w-1/2 py-3 rounded-2xl bg-[#0b0f19] text-white text-xs font-bold hover:bg-slate-800 transition-colors cursor-pointer shadow-md"
+                      disabled={isKeyLoggingIn}
+                      className="w-1/2 py-3 rounded-2xl bg-amber-600 text-white text-xs font-bold hover:bg-amber-500 transition-colors cursor-pointer shadow-md flex items-center justify-center gap-1.5 disabled:opacity-50"
                     >
-                      Save Password
+                      <KeyRound className="w-3.5 h-3.5" />
+                      <span>{isKeyLoggingIn ? 'Signing In...' : 'Login with Key'}</span>
                     </button>
                   </div>
                 </form>

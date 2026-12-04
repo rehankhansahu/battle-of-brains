@@ -381,7 +381,7 @@ export async function syncDbToSupabase(db, { snapshotOnly = false } = {}) {
   }
 }
 
-export async function loadDbFromSupabase({ subAdmins, adminCreds, subjects, quizzes, questionBank } = {}) {
+export async function loadDbFromSupabase({ subAdmins, adminCreds, adminSession, subjects, quizzes, questionBank } = {}) {
   const p = getPostgresPool();
   if (!p) return null;
   try {
@@ -399,6 +399,9 @@ export async function loadDbFromSupabase({ subAdmins, adminCreds, subjects, quiz
     if (adminCreds) {
       if (adminCreds.adminEmail) out.adminEmail = adminCreds.adminEmail;
       if (adminCreds.adminPasswordHash) out.adminPasswordHash = adminCreds.adminPasswordHash;
+    }
+    if (adminSession && Object.prototype.hasOwnProperty.call(adminSession, 'sessionId')) {
+      out.activeAdminSessionId = adminSession.sessionId || null;
     }
     if (Array.isArray(subjects)) out.subjects = subjects;
     if (Array.isArray(quizzes)) out.quizzes = quizzes;
@@ -437,6 +440,15 @@ export async function syncAdminCredentialsToSupabase(creds) {
 
 export async function getAdminCredentialsFromSupabase() {
   const v = await getKv('admin_credentials');
+  return v && typeof v === 'object' ? v : null;
+}
+
+export async function syncAdminSessionToSupabase(session) {
+  return putKv('admin_session', session || {});
+}
+
+export async function getAdminSessionFromSupabase() {
+  const v = await getKv('admin_session');
   return v && typeof v === 'object' ? v : null;
 }
 

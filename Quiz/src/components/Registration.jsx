@@ -38,7 +38,7 @@ import {
   apiFinalizeTeam, 
   apiGetMyTeam,
   apiGetCompetition,
-  apiRecoverPasswordWithKey,
+  apiLoginWithKey,
   setStudentAuthToken 
 } from '../utils/api';
 
@@ -138,16 +138,13 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
   }, [isIndivSubmitting]);
   const [successIndividual, setSuccessIndividual] = useState(null);
 
-  // Forgot / Recover Password with 7-digit Reset Key
-  const [forgotForm, setForgotForm] = useState({
-    identifier: '',
-    resetKey: '',
-    newPassword: '',
-  });
-  const [forgotLoading, setForgotLoading] = useState(false);
-  const [forgotError, setForgotError] = useState('');
-  const [forgotResult, setForgotResult] = useState(null); // { password, mode, participant }
-  const [copiedRecoveredPass, setCopiedRecoveredPass] = useState(false);
+  // Login with 7-digit Access Key (replaces Forgot Password tab + bottom quick key login)
+  const [keyLoginInput, setKeyLoginInput] = useState('');
+  const [keyLoginLoading, setKeyLoginLoading] = useState(false);
+  const [keyLoginError, setKeyLoginError] = useState('');
+  const [quickKeyInput, setQuickKeyInput] = useState('');
+  const [quickKeyLoading, setQuickKeyLoading] = useState(false);
+  const [quickKeyError, setQuickKeyError] = useState('');
   // -------------------------------------------------------------
   // 2. TEAM CREATION FORM STATE (LEADER)
   // -------------------------------------------------------------
@@ -387,48 +384,37 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
     }
   };
 
-  const handleForgotRecoverSubmit = async (e) => {
-    e.preventDefault();
-    setForgotError('');
-    setForgotResult(null);
-    const ident = forgotForm.identifier.trim();
-    const key = forgotForm.resetKey.trim();
-    const newPass = forgotForm.newPassword;
-
-    if (!ident) {
-      setForgotError('Please enter your Student Registration ID, Email, or Mobile.');
-      return;
-    }
+  const runKeyLogin = async (rawKey, setErr, setLoad, clearInput) => {
+    setErr('');
+    const key = String(rawKey || '').trim();
     if (!/^\d{7}$/.test(key)) {
-      setForgotError('Please enter your exact 7-digit Reset Key.');
+      setErr('Please enter your exact 7-digit key.');
       return;
     }
-    if (newPass && newPass.length < 6) {
-      setForgotError('New password must be at least 6 characters.');
-      return;
-    }
-
-    setForgotLoading(true);
+    setLoad(true);
     try {
-      const res = await apiRecoverPasswordWithKey({
-        identifier: ident,
-        resetKey: key,
-        newPassword: newPass || undefined,
-      });
+      const res = await apiLoginWithKey(key);
       if (!res || !res.success) {
-        setForgotError(res?.error || 'Could not recover password. Please check your 7-digit key.');
-      } else {
-        setForgotResult({
-          password: res.password,
-          mode: res.mode,
-          participant: res.participant,
-        });
+        setErr(res?.error || 'Invalid 7-digit key. Please check and try again.');
+        return;
       }
+      clearInput('');
+      if (onOpenStudentPortal) onOpenStudentPortal();
     } catch (err) {
-      setForgotError(err?.message || 'Connection error.');
+      setErr(err?.message || 'Connection error.');
     } finally {
-      setForgotLoading(false);
+      setLoad(false);
     }
+  };
+
+  const handleKeyLoginSubmit = (e) => {
+    e.preventDefault();
+    return runKeyLogin(keyLoginInput, setKeyLoginError, setKeyLoginLoading, setKeyLoginInput);
+  };
+
+  const handleQuickKeyLoginSubmit = (e) => {
+    e.preventDefault();
+    return runKeyLogin(quickKeyInput, setQuickKeyError, setQuickKeyLoading, setQuickKeyInput);
   };
 
   // -------------------------------------------------------------
@@ -817,7 +803,7 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
         )}
 
         {/* ============================================================== */}
-        {/* PRIMARY MODE SELECTOR TABS: INDIVIDUAL vs TEAM vs FORGOT/RESET */}
+        {/* PRIMARY MODE SELECTOR TABS: INDIVIDUAL vs 7-DIGIT KEY LOGIN    */}
         {/* ============================================================== */}
         <div className="flex justify-center mb-10">
           <div className="p-1.5 rounded-2xl bg-slate-900/90 border border-white/10 shadow-2xl flex flex-wrap sm:flex-nowrap max-w-2xl w-full gap-1">
@@ -840,17 +826,18 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
             <button
               type="button"
               onClick={() => {
-                setMainMode('forgot');
+                setMainMode('keyLogin');
+                setKeyLoginError('');
                 setActiveTeam(null);
               }}
               className={`flex-1 py-3 px-3 rounded-xl font-heading font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-all cursor-pointer ${
-                mainMode === 'forgot'
+                mainMode === 'keyLogin'
                   ? 'bg-amber-600 text-white shadow-lg shadow-amber-600/40'
                   : 'text-slate-400 hover:text-white hover:bg-white/5'
               }`}
             >
               <KeyRound className="w-4 h-4" />
-              <span>Forgot / Reset Password</span>
+              <span>Login with 7-Digit Key</span>
             </button>
           </div>
         </div>
@@ -1081,7 +1068,7 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
                   </p>
                 ) : (
                   <p className="text-[10px] text-slate-400 mt-1">
-                    Save this 7-digit key! If you forget your password or change laptops, enter this key in &ldquo;Forgot / Reset Password&rdquo; to view your password and resume your quiz.
+                    Save this 7-digit key! If you sign out, close the browser, or switch laptops, enter this key to log directly back into your Student Portal.
                   </p>
                 )}
               </div>
@@ -1196,143 +1183,57 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
         )}
 
         {/* ============================================================== */}
-        {/* MODE 3: FORGOT / RECOVER PASSWORD WITH 7-DIGIT RESET KEY       */}
+        {/* MODE 3: DIRECT LOGIN WITH 7-DIGIT ACCESS KEY                   */}
         {/* ============================================================== */}
-        {mainMode === 'forgot' && (
+        {mainMode === 'keyLogin' && (
           <div className="registration-card bg-white dark:bg-[#0b1020] border-2 border-amber-500/40 rounded-3xl p-6 sm:p-10 shadow-2xl backdrop-blur-xl relative animate-fadeIn text-slate-900 dark:text-white">
-            <div className="flex items-center gap-3 pb-6 mb-6 border-b border-white/10">
-              <div className="w-12 h-12 rounded-2xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center">
+            <div className="flex items-center gap-3 pb-6 mb-6 border-b border-slate-200 dark:border-white/10">
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/20 text-amber-500 dark:text-amber-400 border border-amber-500/30 flex items-center justify-center">
                 <KeyRound className="w-6 h-6" />
               </div>
               <div>
                 <h3 className="text-xl font-heading font-black text-slate-900 dark:text-white">
-                  Forgot / Recover Password (7-Digit Key)
+                  Login with 7-Digit Key
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 font-medium">
-                  Switched laptops or forgot your password? Enter your Student ID (or Email) and 7-digit Reset Key to see your password immediately and open the Student Portal.
+                  Signed out, closed your browser, or switched devices? Enter your 7-digit key to log straight into your Student Portal.
                 </p>
               </div>
             </div>
 
-            {forgotError && (
-              <div className="mb-6 p-4 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
-                <AlertCircle className="w-5 h-5 text-rose-400 shrink-0" />
-                <span className="font-medium">{forgotError}</span>
+            {keyLoginError && (
+              <div className="mb-6 p-4 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
+                <AlertCircle className="w-5 h-5 text-rose-500 dark:text-rose-400 shrink-0" />
+                <span className="font-medium">{keyLoginError}</span>
               </div>
             )}
 
-            {forgotResult && (
-              <div className="mb-6 p-6 rounded-2xl bg-emerald-950/70 border-2 border-emerald-500/50 space-y-4 animate-fadeIn">
-                <div className="flex items-center gap-2 text-emerald-300 text-sm font-heading font-black">
-                  <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />
-                  <span>
-                    {forgotResult.mode === 'reset'
-                      ? 'Password Reset Verified — Your New Password Is Ready!'
-                      : '7-Digit Key Verified — Your Account Password Is Shown Below!'}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl bg-black/50 border border-emerald-500/30 text-xs">
-                  <div>
-                    <span className="text-slate-400 block">Student Name &amp; ID</span>
-                    <strong className="text-white font-heading text-sm">
-                      {forgotResult.participant?.fullName} ({forgotResult.participant?.studentId})
-                    </strong>
-                  </div>
-                  <div>
-                    <span className="text-slate-400 block">Your Password</span>
-                    <div className="flex items-center gap-2 mt-0.5">
-                      <code className="px-3 py-1 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-200 font-mono font-black text-base select-all">
-                        {forgotResult.password}
-                      </code>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigator.clipboard?.writeText(forgotResult.password);
-                          setCopiedRecoveredPass(true);
-                          setTimeout(() => setCopiedRecoveredPass(false), 2000);
-                        }}
-                        className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
-                      >
-                        {copiedRecoveredPass ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
-                        <span>{copiedRecoveredPass ? 'Copied' : 'Copy'}</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                {onOpenStudentPortal && (
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => onOpenStudentPortal()}
-                      className="px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-heading font-bold text-xs sm:text-sm inline-flex items-center gap-2 shadow-lg cursor-pointer"
-                    >
-                      <ShieldCheck className="w-4 h-4" />
-                      <span>Open Student Portal Now</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            <form onSubmit={handleForgotRecoverSubmit} className="space-y-5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                <div>
-                  <label className="block text-xs sm:text-sm font-heading font-extrabold text-slate-900 dark:text-slate-100 mb-2">
-                    Registration ID, Email, or Mobile <strong className="text-rose-500">*</strong>
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. SP24-BSE-043 or student@comsats.edu.pk"
-                    value={forgotForm.identifier}
-                    onChange={(e) => setForgotForm({ ...forgotForm, identifier: e.target.value })}
-                    className="w-full px-4 py-3 rounded-xl bg-white dark:bg-black/60 border border-slate-300 dark:border-white/20 text-slate-900 dark:text-white text-sm font-medium focus:border-amber-500 focus:outline-none"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs sm:text-sm font-heading font-extrabold text-slate-900 dark:text-slate-100 mb-2">
-                    7-Digit Reset Key <strong className="text-rose-500">*</strong>
-                  </label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={7}
-                    placeholder="Enter your 7-digit key"
-                    value={forgotForm.resetKey}
-                    onChange={(e) => setForgotForm({ ...forgotForm, resetKey: e.target.value.replace(/\D/g, '').slice(0, 7) })}
-                    className="w-full px-4 py-3 rounded-xl bg-white dark:bg-black/60 border border-slate-300 dark:border-white/20 text-slate-900 dark:text-white text-sm font-mono tracking-widest font-bold focus:border-amber-500 focus:outline-none"
-                    required
-                  />
-                </div>
-              </div>
-
+            <form onSubmit={handleKeyLoginSubmit} className="space-y-5 max-w-md mx-auto">
               <div>
                 <label className="block text-xs sm:text-sm font-heading font-extrabold text-slate-900 dark:text-slate-100 mb-2">
-                  New Password (Optional — leave blank to view your existing password)
+                  Your 7-Digit Access Key <strong className="text-rose-500">*</strong>
                 </label>
                 <input
                   type="text"
-                  placeholder="Optional: enter new password (min 6 chars) to reset, or leave blank"
-                  value={forgotForm.newPassword}
-                  onChange={(e) => setForgotForm({ ...forgotForm, newPassword: e.target.value })}
-                  className="w-full px-4 py-3 rounded-xl bg-white dark:bg-black/60 border border-slate-300 dark:border-white/20 text-slate-900 dark:text-white text-sm font-medium focus:border-amber-500 focus:outline-none"
+                  inputMode="numeric"
+                  maxLength={7}
+                  placeholder="Enter 7-digit key (e.g. 4829103)"
+                  value={keyLoginInput}
+                  onChange={(e) => setKeyLoginInput(e.target.value.replace(/\D/g, '').slice(0, 7))}
+                  className="w-full px-4 py-3.5 rounded-xl bg-white dark:bg-black/60 border border-slate-300 dark:border-white/20 text-slate-900 dark:text-white text-base font-mono tracking-widest font-bold focus:border-amber-500 focus:outline-none text-center"
+                  required
                 />
               </div>
 
-              <div className="flex justify-end pt-2">
-                <button
-                  type="submit"
-                  disabled={forgotLoading}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-heading font-bold text-sm shadow-xl transition-all cursor-pointer disabled:opacity-50"
-                >
-                  <KeyRound className="w-4 h-4" />
-                  <span>{forgotLoading ? 'Verifying Key...' : 'Verify Key & Show Password'}</span>
-                </button>
-              </div>
+              <button
+                type="submit"
+                disabled={keyLoginLoading}
+                className="w-full inline-flex items-center justify-center gap-2 px-8 py-3.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-heading font-bold text-sm shadow-xl transition-all cursor-pointer disabled:opacity-50"
+              >
+                <KeyRound className="w-4 h-4" />
+                <span>{keyLoginLoading ? 'Signing In...' : 'Login to Student Portal'}</span>
+                {!keyLoginLoading && <ArrowRight className="w-4 h-4" />}
+              </button>
             </form>
           </div>
         )}
@@ -2269,6 +2170,58 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
               </div>
             )}
 
+          </div>
+        )}
+
+        {/* ============================================================== */}
+        {/* BOTTOM QUICK KEY LOGIN CARD (SIGN BACK IN AFTER LOGOUT/CLOSE)  */}
+        {/* ============================================================== */}
+        {mainMode === 'individual' && (
+          <div className="mt-8 registration-card bg-white dark:bg-[#0b1020] border-2 border-amber-500/35 rounded-3xl p-5 sm:p-7 shadow-xl backdrop-blur-xl text-slate-900 dark:text-white">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex items-start sm:items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30 flex items-center justify-center shrink-0">
+                  <KeyRound className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-sm sm:text-base font-heading font-black text-slate-900 dark:text-white">
+                    Already Registered? Quick Login with 7-Digit Key
+                  </h4>
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    Signed out or closed your browser? Enter your 7-digit access key to open your Student Portal directly.
+                  </p>
+                </div>
+              </div>
+
+              <form onSubmit={handleQuickKeyLoginSubmit} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={7}
+                  placeholder="7-digit key"
+                  value={quickKeyInput}
+                  onChange={(e) => {
+                    setQuickKeyError('');
+                    setQuickKeyInput(e.target.value.replace(/\D/g, '').slice(0, 7));
+                  }}
+                  className="w-full sm:w-44 px-4 py-2.5 rounded-xl bg-white dark:bg-black/60 border border-slate-300 dark:border-white/20 text-slate-900 dark:text-white text-sm font-mono tracking-widest font-bold text-center focus:border-amber-500 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={quickKeyLoading}
+                  className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-heading font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 shadow-lg transition-all cursor-pointer disabled:opacity-50"
+                >
+                  <KeyRound className="w-4 h-4" />
+                  <span>{quickKeyLoading ? 'Signing In...' : 'Login with Key'}</span>
+                </button>
+              </form>
+            </div>
+            {quickKeyError && (
+              <div className="mt-3 p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0" />
+                <span className="font-medium">{quickKeyError}</span>
+              </div>
+            )}
           </div>
         )}
 

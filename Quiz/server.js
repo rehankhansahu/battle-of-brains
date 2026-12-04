@@ -33,6 +33,8 @@ import {
   getSubAdminsFromSupabase,
   syncAdminCredentialsToSupabase,
   getAdminCredentialsFromSupabase,
+  syncAdminSessionToSupabase,
+  getAdminSessionFromSupabase,
   syncSubjectsToSupabase,
   getSubjectsFromSupabase,
   syncQuizzesToSupabase,
@@ -115,6 +117,7 @@ app.use((req, res, next) => {
 let lastLocalWriteAt = 0;      // when this instance last wrote its snapshot (ms)
 let lastSubAdminWriteAt = 0;   // when this instance last wrote subAdmins (ms)
 let lastAdminCredsWriteAt = 0; // when this instance last wrote super admin credentials (ms)
+let lastAdminSessionWriteAt = 0; // when this instance last wrote active admin session (ms)
 let lastSubjectsWriteAt = 0;   // when this instance last wrote subjects (ms)
 let lastQuizzesWriteAt = 0;    // when this instance last wrote quizzes (ms)
 let lastQuestionsWriteAt = 0;  // when this instance last wrote question_bank (ms)
@@ -358,13 +361,20 @@ function mergeParticipantsFromCloud(localList, cloudList) {
       for (const f of CLOUD_PARTICIPANT_FIELDS) {
         if (c[f] !== undefined && c[f] !== null) cloudCore[f] = c[f];
       }
-      // Keep runtime fields (team, partner...) from memory; core profile and newer login activity from Supabase
+      // Keep runtime fields (team, partner...) from memory; core profile and newer login/session activity from whichever is newer
       const latestLoginAt = pickLatestIso(match.lastLoginAt, c.lastLoginAt);
       const latestActiveAt = pickLatestIso(match.lastActiveAt, c.lastActiveAt);
+      const matchSessTime = match.activeSessionAt ? new Date(match.activeSessionAt).getTime() || 0 : 0;
+      const cloudSessTime = c.activeSessionAt ? new Date(c.activeSessionAt).getTime() || 0 : 0;
+      const newerSessSource = cloudSessTime > matchSessTime ? c : match;
       merged.push({
         ...c,
         ...match,
         ...cloudCore,
+        ...(newerSessSource.activeSessionId !== undefined ? {
+          activeSessionId: newerSessSource.activeSessionId,
+          activeSessionAt: newerSessSource.activeSessionAt || null,
+        } : {}),
         ...(latestLoginAt ? { lastLoginAt: latestLoginAt } : {}),
         ...(latestActiveAt ? { lastActiveAt: latestActiveAt } : {}),
         isOnline: Boolean(match.isOnline || c.isOnline),
@@ -414,6 +424,7 @@ function normalizeStudentMenuVisibility(raw) {
 const SETTINGS_FETCHERS = {
   sub_admins: getSubAdminsFromSupabase,
   admin_credentials: getAdminCredentialsFromSupabase,
+  admin_session: getAdminSessionFromSupabase,
   subjects: getSubjectsFromSupabase,
   quizzes: getQuizzesFromSupabase,
   question_bank: getQuestionBankFromSupabase,
@@ -484,6 +495,7 @@ async function doRefreshFromSupabase() {
     const fresh = (k) => settings.changed.has(k);
     const cloudSubAdmins = Array.isArray(sv.sub_admins) ? sv.sub_admins : null;
     const cloudAdminCreds = sv.admin_credentials || null;
+    const cloudAdminSession = sv.admin_session || null;
     const cloudSubjects = Array.isArray(sv.subjects) ? sv.subjects : null;
     const cloudQuizzes = Array.isArray(sv.quizzes) ? sv.quizzes : null;
     const cloudQuestionBank = sv.question_bank || null;
@@ -498,6 +510,7 @@ async function doRefreshFromSupabase() {
       const snapshot = await loadDbFromSupabase({
         subAdmins: cloudSubAdmins || undefined,
         adminCreds: cloudAdminCreds || undefined,
+        adminSession: cloudAdminSession || undefined,
         subjects: cloudSubjects || undefined,
         quizzes: cloudQuizzes || undefined,
         questionBank: cloudQuestionBank || undefined,
@@ -506,6 +519,8 @@ async function doRefreshFromSupabase() {
         const preservedSubAdmins = Date.now() - lastSubAdminWriteAt < 5000 ? cachedDB?.subAdmins : null;
         const preservedEmail = Date.now() - lastAdminCredsWriteAt < 5000 ? cachedDB?.adminEmail : null;
         const preservedHash = Date.now() - lastAdminCredsWriteAt < 5000 ? cachedDB?.adminPasswordHash : null;
+        const hasPreservedAdminSess = Date.now() - lastAdminSessionWriteAt < 5000;
+        const preservedAdminSessId = hasPreservedAdminSess ? cachedDB?.activeAdminSessionId : undefined;
         const preservedSubjects = Date.now() - lastSubjectsWriteAt < 5000 ? cachedDB?.subjects : null;
         const preservedQuizzes = Date.now() - lastQuizzesWriteAt < 5000 ? cachedDB?.quizzes : null;
         const preservedQuestions = Date.now() - lastQuestionsWriteAt < 5000 ? cachedDB?.questions : null;
@@ -519,6 +534,7 @@ async function doRefreshFromSupabase() {
         }
         if (preservedEmail) cachedDB.adminEmail = preservedEmail;
         if (preservedHash) cachedDB.adminPasswordHash = preservedHash;
+        if (hasPreservedAdminSess) cachedDB.activeAdminSessionId = preservedAdminSessId || null;
         if (Array.isArray(preservedSubjects)) cachedDB.subjects = preservedSubjects;
         if (Array.isArray(preservedQuizzes)) cachedDB.quizzes = preservedQuizzes;
         if (Array.isArray(preservedQuestions)) cachedDB.questions = preservedQuestions;
@@ -542,6 +558,9 @@ async function doRefreshFromSupabase() {
     if (cloudAdminCreds && take('admin_credentials') && Date.now() - lastAdminCredsWriteAt >= 2000) {
       if (cloudAdminCreds.adminEmail) db.adminEmail = cloudAdminCreds.adminEmail;
       if (cloudAdminCreds.adminPasswordHash) db.adminPasswordHash = cloudAdminCreds.adminPasswordHash;
+    }
+    if (cloudAdminSession && take('admin_session') && Date.now() - lastAdminSessionWriteAt >= 2000) {
+      db.activeAdminSessionId = cloudAdminSession.sessionId || null;
     }
     if (cloudSubjects && take('subjects') && Date.now() - lastSubjectsWriteAt >= 2000) {
       db.subjects = copy(cloudSubjects);
@@ -610,6 +629,9 @@ const FAST_PATH_API_ROUTES = new Set([
   '/api/auth/login',
   '/api/auth/unified-login',
   '/api/auth/student-login',
+  '/api/auth/login-with-key',
+  '/api/auth/admin-logout',
+  '/api/auth/student-logout',
   '/api/auth/me',
   '/api/schedule/status',
 ]);
@@ -2615,8 +2637,55 @@ function authenticateJWT(req, res, next) {
   const token = authHeader && authHeader.split(' ')[1];
   if (!token) return res.status(401).json({ error: 'Access denied. Authentication token required.' });
 
-  jwt.verify(token, JWT_SECRET, (err, user) => {
-    if (err) return res.status(403).json({ error: 'Session expired or invalid authorization token.' });
+  jwt.verify(token, JWT_SECRET, async (err, user) => {
+    if (err || !user) return res.status(403).json({ error: 'Session expired or invalid authorization token.' });
+
+    try {
+      const db = readDB();
+      if (user.role === 'admin') {
+        if (!db.activeAdminSessionId && getSupabaseServerClient()) {
+          const cloudSess = await getAdminSessionFromSupabase().catch(() => null);
+          if (cloudSess && Object.prototype.hasOwnProperty.call(cloudSess, 'sessionId')) {
+            db.activeAdminSessionId = cloudSess.sessionId || null;
+          }
+        }
+        if (!user.sid || !db.activeAdminSessionId || user.sid !== db.activeAdminSessionId) {
+          return res.status(401).json({
+            error: 'You were logged out because this admin account signed in from another device or browser.',
+            sessionInvalidated: true,
+            reason: 'logged_in_elsewhere',
+          });
+        }
+      } else if (user.role === 'participant') {
+        const cleanSid = String(user.studentId || '').trim().toUpperCase();
+        const cleanId = String(user.id || '').trim().toUpperCase();
+        const cleanEmail = String(user.email || '').trim().toLowerCase();
+        const participants = db.participants || [];
+        let student = participants.find((p) =>
+          (cleanSid && p.studentId && String(p.studentId).trim().toUpperCase() === cleanSid) ||
+          (cleanId && p.id && String(p.id).trim().toUpperCase() === cleanId) ||
+          (cleanEmail && p.email && String(p.email).trim().toLowerCase() === cleanEmail)
+        );
+        if (!student && getSupabaseServerClient()) {
+          const supaMe = await getParticipantFromSupabase({ id: cleanId, studentId: cleanSid, email: cleanEmail }).catch(() => null);
+          if (supaMe) {
+            student = supaMe;
+            participants.unshift(supaMe);
+            db.participants = participants;
+          }
+        }
+        if (student) {
+          if (!user.sid || !student.activeSessionId || user.sid !== student.activeSessionId) {
+            return res.status(401).json({
+              error: 'You were logged out because your student account signed in from another device or browser.',
+              sessionInvalidated: true,
+              reason: 'logged_in_elsewhere',
+            });
+          }
+        }
+      }
+    } catch {}
+
     req.user = user;
     next();
   });
@@ -2819,6 +2888,12 @@ async function authenticateAdminOrSubAdmin(db, username, passcode, { allowBlankU
     return { matched: true, status: 401, body: { error: 'Invalid administrator username or password.' } };
   }
 
+  const sessionId = crypto.randomBytes(16).toString('hex');
+  db.activeAdminSessionId = sessionId;
+  lastAdminSessionWriteAt = Date.now();
+  writeDB(db, { skipCloudSync: true });
+  await syncAdminSessionToSupabase({ sessionId, issuedAt: new Date().toISOString() }).catch(() => {});
+
   const user = {
     role: 'admin',
     adminLevel: 'super',
@@ -2826,6 +2901,7 @@ async function authenticateAdminOrSubAdmin(db, username, passcode, { allowBlankU
     email: configuredUsername,
     fullName: 'System Administrator',
     permissions: ALL_ADMIN_PERMISSIONS,
+    sid: sessionId,
   };
   const token = jwt.sign(user, JWT_SECRET, { expiresIn: '7d' });
   addAuditLog(user.username, 'ADMIN_LOGIN', 'auth', user.username, {}, { persist: false });
@@ -2835,6 +2911,18 @@ async function authenticateAdminOrSubAdmin(db, username, passcode, { allowBlankU
     body: { success: true, accountType: 'admin', token, user, adminEmail: configuredUsername },
   };
 }
+
+// Admin Logout (POST /api/auth/admin-logout)
+app.post('/api/auth/admin-logout', requireAdmin, async (req, res) => {
+  const db = readDB();
+  if (!req.user?.sid || db.activeAdminSessionId === req.user.sid) {
+    db.activeAdminSessionId = null;
+    lastAdminSessionWriteAt = Date.now();
+    writeDB(db, { skipCloudSync: true });
+    await syncAdminSessionToSupabase({ sessionId: null, clearedAt: new Date().toISOString() }).catch(() => {});
+  }
+  res.json({ success: true, message: 'Admin logged out successfully.' });
+});
 
 // Admin Login (POST /api/auth/login)
 app.post('/api/auth/login', async (req, res) => {
@@ -2963,11 +3051,16 @@ app.put('/api/admin/my-account', requireAdmin, async (req, res) => {
       passwordUpdated: Boolean(cleanNewPass),
     }, { persist: false });
 
+    const newSessionId = crypto.randomBytes(16).toString('hex');
+    db.activeAdminSessionId = newSessionId;
+    lastAdminSessionWriteAt = Date.now();
+
     await Promise.all([
       syncAdminCredentialsToSupabase({
         adminEmail: updatedEmail,
         adminPasswordHash: db.adminPasswordHash,
       }),
+      syncAdminSessionToSupabase({ sessionId: newSessionId, issuedAt: new Date().toISOString() }),
       persistDB(db),
     ]);
 
@@ -2978,6 +3071,7 @@ app.put('/api/admin/my-account', requireAdmin, async (req, res) => {
       email: updatedEmail,
       fullName: 'System Administrator',
       permissions: ALL_ADMIN_PERMISSIONS,
+      sid: newSessionId,
     };
     const token = jwt.sign(updatedUser, JWT_SECRET, { expiresIn: '7d' });
 
@@ -3217,7 +3311,38 @@ function sanitizeParticipantForClient(p) {
   delete copy.passwordHash;
   delete copy.resetKeyHash;
   delete copy.encryptedPassword;
+  delete copy.activeSessionId;
+  delete copy.activeSessionAt;
   return copy;
+}
+
+function issueParticipantSessionToken(db, student) {
+  const sessionId = crypto.randomBytes(16).toString('hex');
+  const nowIso = new Date().toISOString();
+  if (student) {
+    student.activeSessionId = sessionId;
+    student.activeSessionAt = nowIso;
+    const list = db && Array.isArray(db.participants) ? db.participants : [];
+    const idx = list.findIndex((p) =>
+      p && ((student.id && p.id === student.id) || (student.studentId && p.studentId === student.studentId))
+    );
+    if (idx >= 0) {
+      list[idx].activeSessionId = sessionId;
+      list[idx].activeSessionAt = nowIso;
+    }
+  }
+  return jwt.sign(
+    {
+      role: 'participant',
+      id: student.id,
+      studentId: student.studentId,
+      fullName: student.fullName,
+      email: student.email,
+      sid: sessionId,
+    },
+    JWT_SECRET,
+    { expiresIn: '7d' }
+  );
 }
 
 function deriveRecoveryCipherKey(resetKey) {
@@ -3250,18 +3375,11 @@ function decryptRecoverablePassword(blob, resetKey) {
   }
 }
 
-function registrationReplayResponse(res, existing) {
-  const token = jwt.sign(
-    {
-      role: 'participant',
-      id: existing.id,
-      studentId: existing.studentId,
-      fullName: existing.fullName,
-      email: existing.email,
-    },
-    JWT_SECRET,
-    { expiresIn: '7d' }
-  );
+async function registrationReplayResponse(res, existing, db = null) {
+  const activeDb = db || readDB();
+  const token = issueParticipantSessionToken(activeDb, existing);
+  writeDB(activeDb, { skipCloudSync: true });
+  await syncParticipantToSupabase(existing).catch(() => {});
   const safeStudent = sanitizeParticipantForClient(existing);
   return res.json({
     success: true,
@@ -3390,7 +3508,7 @@ async function registerIndividualHandler(req, res) {
     await deleteParticipantsFromSupabase([existingReg.id]).catch(() => {});
   } else {
     if (isSameRegistrationReplay(existingReg, { studentId: cleanStudentId, password, registrationRequestId: cleanReqId, email })) {
-      return registrationReplayResponse(res, existingReg);
+      return await registrationReplayResponse(res, existingReg, db);
     }
     if (existingReg && String(existingReg.studentId || '').trim().toUpperCase() === cleanStudentId) {
       return res.status(409).json({ error: `Registration ID "${cleanStudentId}" is already registered. If this is you, please log in with your ID and password instead of registering again.` });
@@ -3480,6 +3598,7 @@ async function registerIndividualHandler(req, res) {
   };
 
   db.participants = [newStudent, ...participants];
+  const token = issueParticipantSessionToken(db, newStudent);
   const regNotif = queueAdminRegistrationNotification(db, newStudent, 'individual');
   // The participant row is the record of truth: write it together with the snapshot (faster on slow links)
   await Promise.all([
@@ -3492,18 +3611,6 @@ async function registerIndividualHandler(req, res) {
     studentId: cleanStudentId,
     email: cleanEmail,
   });
-
-  const token = jwt.sign(
-    {
-      role: 'participant',
-      id: newStudent.id,
-      studentId: newStudent.studentId,
-      fullName: newStudent.fullName,
-      email: newStudent.email,
-    },
-    JWT_SECRET,
-    { expiresIn: '7d' }
-  );
 
   const safeStudent = sanitizeParticipantForClient(newStudent);
 
@@ -3549,7 +3656,7 @@ app.post('/api/auth/register-student', async (req, res) => {
     const rsReq = String((req.body && req.body.registrationRequestId) || '').trim().slice(0, 80) || null;
     const existingReg = await findExistingRegistration(db, { studentId: rsSid, email: req.body && req.body.email });
     if (isSameRegistrationReplay(existingReg, { studentId: rsSid, password: req.body && req.body.password, registrationRequestId: rsReq, email: req.body && req.body.email })) {
-      return registrationReplayResponse(res, existingReg);
+      return await registrationReplayResponse(res, existingReg, db);
     }
   }
   const participants = db.participants || [];
@@ -3644,6 +3751,8 @@ app.post('/api/auth/register-student', async (req, res) => {
   };
 
   db.emailOutbox = [emailNotification, ...(db.emailOutbox || [])].slice(0, 500);
+  // Generate participant token (with single-session tracking) before syncing to Neon
+  const token = issueParticipantSessionToken(db, newStudent);
   await persistDB(db);
   await syncParticipantToSupabase(newStudent);
 
@@ -3661,21 +3770,7 @@ app.post('/api/auth/register-student', async (req, res) => {
     eventDate 
   });
 
-  // Generate participant token for immediate login
-  const token = jwt.sign(
-    {
-      role: 'participant',
-      id: newStudent.id,
-      studentId: newStudent.studentId,
-      fullName: newStudent.fullName,
-      email: newStudent.email,
-    },
-    JWT_SECRET,
-    { expiresIn: '7d' }
-  );
-
-  const safeStudent = { ...newStudent };
-  delete safeStudent.passwordHash;
+  const safeStudent = sanitizeParticipantForClient(newStudent);
 
   res.status(201).json({
     success: true,
@@ -3685,6 +3780,65 @@ app.post('/api/auth/register-student', async (req, res) => {
     message: `Registration submitted for ${newStudent.fullName} (Pass Reference: ${newRef}). Awaiting admin approval.`,
   });
 });
+
+async function finalizeStudentLogin(db, student, auditAction = 'STUDENT_LOGGED_IN') {
+  const participants = db.participants || [];
+  const token = issueParticipantSessionToken(db, student);
+  const nowIso = new Date().toISOString();
+  student.lastLoginAt = nowIso;
+  student.lastActiveAt = nowIso;
+  student.isOnline = true;
+
+  const pIndex = participants.findIndex((p) => p.studentId === student.studentId || p.id === student.id);
+  if (pIndex >= 0) {
+    participants[pIndex].lastLoginAt = nowIso;
+    participants[pIndex].lastActiveAt = nowIso;
+    participants[pIndex].isOnline = true;
+    participants[pIndex].activeSessionId = student.activeSessionId;
+    participants[pIndex].activeSessionAt = student.activeSessionAt;
+  }
+  db.participants = participants;
+
+  if (!Array.isArray(db.liveLoginEvents)) db.liveLoginEvents = [];
+  const loginEvent = {
+    id: `LOGIN-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+    studentId: student.studentId,
+    fullName: student.fullName,
+    email: student.email,
+    department: student.department || student.degreeProgram || 'Computer Science',
+    campus: student.campus || 'Main Campus',
+    semester: student.semester || '4th Semester',
+    loginTime: nowIso,
+    seenByAdmin: false,
+  };
+  const remainingEvents = (db.liveLoginEvents || []).filter(
+    (e) => (e.studentId || '').toUpperCase() !== (student.studentId || '').toUpperCase() &&
+           (e.email || '').toLowerCase() !== (student.email || '').toLowerCase() &&
+           (e.fullName || '').toLowerCase() !== (student.fullName || '').toLowerCase()
+  );
+  db.liveLoginEvents = [loginEvent, ...remainingEvents].slice(0, 50);
+
+  // Sync only this student row to Supabase (never dump full snapshot on login)
+  writeDB(db, { skipCloudSync: true });
+  await syncParticipantToSupabase(student);
+
+  addAuditLog(student.studentId, auditAction, 'auth', student.studentId, {
+    fullName: student.fullName,
+    department: student.department,
+    loginTime: nowIso,
+  }, { persist: false });
+
+  return {
+    status: 200,
+    body: {
+      success: true,
+      accountType: 'student',
+      token,
+      user: sanitizeParticipantForClient(student),
+      loginEvent,
+    },
+  };
+}
 
 // Shared Student Participant Authenticator
 async function authenticateStudentAccount(db, identifier, password) {
@@ -3767,73 +3921,7 @@ async function authenticateStudentAccount(db, identifier, password) {
     }
   }
 
-  const token = jwt.sign(
-    {
-      role: 'participant',
-      id: student.id,
-      studentId: student.studentId,
-      fullName: student.fullName,
-      email: student.email,
-    },
-    JWT_SECRET,
-    { expiresIn: '7d' }
-  );
-
-  const nowIso = new Date().toISOString();
-  student.lastLoginAt = nowIso;
-  student.lastActiveAt = nowIso;
-  student.isOnline = true;
-
-  const pIndex = participants.findIndex((p) => p.studentId === student.studentId || p.id === student.id);
-  if (pIndex >= 0) {
-    participants[pIndex].lastLoginAt = nowIso;
-    participants[pIndex].lastActiveAt = nowIso;
-    participants[pIndex].isOnline = true;
-  }
-  db.participants = participants;
-
-  if (!Array.isArray(db.liveLoginEvents)) db.liveLoginEvents = [];
-  const loginEvent = {
-    id: `LOGIN-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-    studentId: student.studentId,
-    fullName: student.fullName,
-    email: student.email,
-    department: student.department || student.degreeProgram || 'Computer Science',
-    campus: student.campus || 'Main Campus',
-    semester: student.semester || '4th Semester',
-    loginTime: nowIso,
-    seenByAdmin: false,
-  };
-  const remainingEvents = (db.liveLoginEvents || []).filter(
-    (e) => (e.studentId || '').toUpperCase() !== student.studentId.toUpperCase() &&
-           (e.email || '').toLowerCase() !== (student.email || '').toLowerCase() &&
-           (e.fullName || '').toLowerCase() !== (student.fullName || '').toLowerCase()
-  );
-  db.liveLoginEvents = [loginEvent, ...remainingEvents].slice(0, 50);
-
-  // Sync only this student row to Supabase (never dump full snapshot on login)
-  writeDB(db, { skipCloudSync: true });
-  await syncParticipantToSupabase(student);
-
-  addAuditLog(student.studentId, 'STUDENT_LOGGED_IN', 'auth', student.studentId, {
-    fullName: student.fullName,
-    department: student.department,
-    loginTime: nowIso,
-  }, { persist: false });
-
-  const safeStudent = { ...student };
-  delete safeStudent.passwordHash;
-
-  return {
-    status: 200,
-    body: {
-      success: true,
-      accountType: 'student',
-      token,
-      user: safeStudent,
-      loginEvent,
-    },
-  };
+  return finalizeStudentLogin(db, student, 'STUDENT_LOGGED_IN');
 }
 
 // Unified Login for Super Admin, Sub-Admins, and Students (POST /api/auth/unified-login)
@@ -4085,13 +4173,59 @@ app.post('/api/auth/student-logout', requireParticipant, async (req, res) => {
   const studentId = req.user.studentId;
   const db = readDB();
   const participants = db.participants || [];
-  const student = participants.find((p) => p.studentId === studentId);
+  const student = participants.find(
+    (p) => (studentId && p.studentId === studentId) || (req.user.id && p.id === req.user.id)
+  );
   if (student) {
     student.isOnline = false;
+    if (!req.user.sid || student.activeSessionId === req.user.sid) {
+      student.activeSessionId = null;
+      student.activeSessionAt = new Date().toISOString();
+    }
     writeDB(db, { skipCloudSync: true });
     await syncParticipantToSupabase(student);
   }
   res.json({ success: true, message: 'Logged out successfully.' });
+});
+
+// Direct Student Login using 7-Digit Access Key (POST /api/auth/login-with-key)
+app.post('/api/auth/login-with-key', async (req, res) => {
+  const { resetKey, key } = req.body || {};
+  const cleanKey = String(resetKey || key || '').trim();
+
+  if (!/^\d{7}$/.test(cleanKey)) {
+    return res.status(400).json({ error: 'Please enter a valid 7-digit key.' });
+  }
+
+  const db = readDB();
+  const findMatches = (list) =>
+    (Array.isArray(list) ? list : []).filter((p) => {
+      if (!p || !p.resetKeyHash) return false;
+      try {
+        return bcrypt.compareSync(cleanKey, p.resetKeyHash);
+      } catch {
+        return false;
+      }
+    });
+
+  let matches = findMatches(db.participants);
+  if (matches.length === 0 && getSupabaseServerClient()) {
+    const cloudParticipants = await loadParticipantsFromSupabase().catch(() => null);
+    if (Array.isArray(cloudParticipants) && cloudParticipants.length > 0) {
+      db.participants = mergeParticipantsFromCloud(db.participants, cloudParticipants);
+      matches = findMatches(db.participants);
+    }
+  }
+
+  if (matches.length === 0) {
+    return res.status(401).json({
+      error: 'Invalid 7-digit key, or no active registered student account matches this key.',
+    });
+  }
+
+  const student = matches[0];
+  const result = await finalizeStudentLogin(db, student, 'STUDENT_LOGGED_IN_WITH_KEY');
+  return res.status(result.status).json(result.body);
 });
 
 // Student Forgot Password / Reset (POST /api/auth/reset-password)
@@ -4195,17 +4329,9 @@ app.post('/api/auth/recover-with-key', async (req, res) => {
     addAuditLog(student.studentId, 'PASSWORD_RECOVERED_WITH_7DIGIT_KEY', 'participant', student.studentId);
   }
 
-  const token = jwt.sign(
-    {
-      role: 'participant',
-      id: student.id,
-      studentId: student.studentId,
-      fullName: student.fullName,
-      email: student.email,
-    },
-    JWT_SECRET,
-    { expiresIn: '7d' }
-  );
+  const token = issueParticipantSessionToken(db, student);
+  writeDB(db, { skipCloudSync: true });
+  await syncParticipantToSupabase(student).catch(() => {});
 
   res.json({
     success: true,
@@ -4221,11 +4347,24 @@ app.post('/api/auth/recover-with-key', async (req, res) => {
 
 // Verify Current User (GET /api/auth/me)
 app.get('/api/auth/me', authenticateJWT, async (req, res) => {
+  const db = readDB();
   if (req.user.role === 'admin') {
+    if (getSupabaseServerClient() && Date.now() - lastAdminSessionWriteAt >= 1000) {
+      const cloudSess = await getAdminSessionFromSupabase().catch(() => null);
+      if (cloudSess && Object.prototype.hasOwnProperty.call(cloudSess, 'sessionId')) {
+        db.activeAdminSessionId = cloudSess.sessionId || null;
+        if (!req.user.sid || !db.activeAdminSessionId || req.user.sid !== db.activeAdminSessionId) {
+          return res.status(401).json({
+            error: 'You were logged out because this admin account signed in from another device or browser.',
+            sessionInvalidated: true,
+            reason: 'logged_in_elsewhere',
+          });
+        }
+      }
+    }
     return res.json({ role: 'admin', user: req.user });
   }
 
-  const db = readDB();
   const participants = db.participants || [];
   const cleanSid = (req.user.studentId || '').trim().toUpperCase();
   const cleanEmail = (req.user.email || '').trim().toLowerCase();
@@ -4237,7 +4376,7 @@ app.get('/api/auth/me', authenticateJWT, async (req, res) => {
     (p.email && p.email.trim().toLowerCase() === cleanEmail)
   );
 
-  // Supabase fallback / freshest approval status
+  // Supabase fallback / freshest approval & active session status
   const supaMe = await getParticipantFromSupabase({ id: cleanId, studentId: cleanSid, email: cleanEmail });
   if (supaMe) {
     if (!found) {
@@ -4245,8 +4384,26 @@ app.get('/api/auth/me', authenticateJWT, async (req, res) => {
       participants.unshift(supaMe);
       db.participants = participants;
     } else {
-      found = { ...found, registrationStatus: supaMe.registrationStatus, status: supaMe.status };
+      const localSessAt = found.activeSessionAt ? new Date(found.activeSessionAt).getTime() || 0 : 0;
+      const cloudSessAt = supaMe.activeSessionAt ? new Date(supaMe.activeSessionAt).getTime() || 0 : 0;
+      found = {
+        ...found,
+        registrationStatus: supaMe.registrationStatus,
+        status: supaMe.status,
+        ...(cloudSessAt > localSessAt ? {
+          activeSessionId: supaMe.activeSessionId,
+          activeSessionAt: supaMe.activeSessionAt,
+        } : {}),
+      };
     }
+  }
+
+  if (found && (!req.user.sid || !found.activeSessionId || req.user.sid !== found.activeSessionId)) {
+    return res.status(401).json({
+      error: 'You were logged out because your student account signed in from another device or browser.',
+      sessionInvalidated: true,
+      reason: 'logged_in_elsewhere',
+    });
   }
 
   if (!found) {
@@ -9056,22 +9213,11 @@ app.post('/api/teams/create', (req, res) => {
   leader.teamId = teamId;
   leader.isTeamLeader = true;
   db.teams.push(newTeam);
+  const token = issueParticipantSessionToken(db, leader);
   writeDB(db);
+  syncParticipantToSupabase(leader).catch(() => {});
 
-  const token = jwt.sign(
-    {
-      role: 'participant',
-      id: leader.id,
-      studentId: leader.studentId,
-      fullName: leader.fullName,
-      email: leader.email,
-    },
-    JWT_SECRET,
-    { expiresIn: '7d' }
-  );
-
-  const safeLeader = { ...leader };
-  delete safeLeader.passwordHash;
+  const safeLeader = sanitizeParticipantForClient(leader);
 
   res.json({
     success: true,
@@ -9220,22 +9366,11 @@ app.post('/api/teams/join', (req, res) => {
   }
 
   const regNotif = queueAdminRegistrationNotification(db, newMember, 'team_join');
+  const token = issueParticipantSessionToken(db, newMember);
   writeDB(db);
+  syncParticipantToSupabase(newMember).catch(() => {});
 
-  const token = jwt.sign(
-    {
-      role: 'participant',
-      id: newMember.id,
-      studentId: newMember.studentId,
-      fullName: newMember.fullName,
-      email: newMember.email,
-    },
-    JWT_SECRET,
-    { expiresIn: '7d' }
-  );
-
-  const safeMember = { ...newMember };
-  delete safeMember.passwordHash;
+  const safeMember = sanitizeParticipantForClient(newMember);
 
   res.json({
     success: true,

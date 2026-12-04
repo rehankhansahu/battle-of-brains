@@ -2,15 +2,15 @@ import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   ArrowRight,
-  CheckCircle2,
   Eye,
   EyeOff,
+  KeyRound,
   Lock,
   Mail,
   ShieldCheck,
   X,
 } from 'lucide-react';
-import { apiStudentResetPassword, apiUnifiedLogin } from '../utils/api';
+import { apiLoginWithKey, apiUnifiedLogin } from '../utils/api';
 
 export default function UnifiedLoginModal({
   isOpen,
@@ -36,12 +36,9 @@ export default function UnifiedLoginModal({
     return () => clearTimeout(timer);
   }, [loading]);
 
-  // Student Forgot Password states
-  const [resetId, setResetId] = useState('');
-  const [resetEmail, setResetEmail] = useState('');
-  const [resetPass, setResetPass] = useState('');
-  const [resetLoading, setResetLoading] = useState(false);
-  const [resetMessage, setResetMessage] = useState({ text: '', isError: false });
+  // 7-Digit Key Login state (Student mode only)
+  const [keyMode, setKeyMode] = useState(false);
+  const [keyInput, setKeyInput] = useState('');
 
   if (!isOpen) return null;
 
@@ -49,7 +46,35 @@ export default function UnifiedLoginModal({
 
   const handleClose = () => {
     setError('');
+    setKeyMode(false);
+    setKeyInput('');
     onClose && onClose();
+  };
+
+  const handleKeySubmit = async (e) => {
+    e.preventDefault();
+    setError('');
+    const cleanKey = keyInput.trim();
+    if (!/^\d{7}$/.test(cleanKey)) {
+      setError('Please enter your exact 7-digit access key.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const res = await apiLoginWithKey(cleanKey);
+      if (res && res.success) {
+        setKeyInput('');
+        setKeyMode(false);
+        setError('');
+        onLoginSuccess && onLoginSuccess('student', res.user);
+      } else {
+        setError((res && res.error) || 'Invalid 7-digit key. Please check and try again.');
+      }
+    } catch (err) {
+      setError(err?.message || 'Unable to sign in. Please try again.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -80,36 +105,6 @@ export default function UnifiedLoginModal({
       setError(err?.message || 'Unable to sign in. Please try again.');
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleResetPassword = async (e) => {
-    e.preventDefault();
-    setResetMessage({ text: '', isError: false });
-    if (!resetId.trim() || !resetEmail.trim() || !resetPass.trim()) {
-      setResetMessage({ text: 'All fields are required.', isError: true });
-      return;
-    }
-    if (resetPass.length < 6) {
-      setResetMessage({ text: 'New password must be at least 6 characters.', isError: true });
-      return;
-    }
-
-    setResetLoading(true);
-    try {
-      const res = await apiStudentResetPassword(resetId.trim(), resetEmail.trim(), resetPass.trim());
-      if (!res.success) {
-        setResetMessage({ text: res.error || 'Password reset failed.', isError: true });
-      } else {
-        setResetMessage({ text: 'Password updated! You can now sign in with your email and new password.', isError: false });
-        setResetId('');
-        setResetEmail('');
-        setResetPass('');
-      }
-    } catch (err) {
-      setResetMessage({ text: err?.message || 'Password reset failed.', isError: true });
-    } finally {
-      setResetLoading(false);
     }
   };
 
@@ -160,6 +155,8 @@ export default function UnifiedLoginModal({
               <p className={`text-xs leading-relaxed ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
                 {isAdminMode
                   ? 'Authorized administrator sign in. Enter your admin username and password.'
+                  : keyMode
+                  ? 'Enter your 7-digit access key from registration to log straight into your Student Portal.'
                   : 'Sign in with your registered Mobile Number, Student ID, or Email and password.'}
               </p>
 
@@ -176,73 +173,132 @@ export default function UnifiedLoginModal({
                 </div>
               )}
 
-              <form onSubmit={handleSubmit} className="space-y-4">
-                <div>
-                  <label className={`block text-xs font-bold mb-1.5 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
-                    {isAdminMode ? 'Admin Username' : 'Mobile Number, Student ID or Email'}
-                  </label>
-                  <div className="relative">
-                    <Mail className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${isDark ? 'text-slate-400' : 'text-slate-400'}`} />
-                    <input
-                      type="text"
-                      value={identifier}
-                      onChange={(e) => setIdentifier(e.target.value)}
-                      placeholder={isAdminMode ? 'e.g. admincui' : 'e.g. 03001234567 or SP24-BSE-043'}
-                      autoComplete="username"
-                      className={`w-full pl-10 pr-4 py-3 rounded-xl border text-sm font-medium focus:outline-none focus:ring-2 transition-all ${
-                        isDark
-                          ? 'bg-[#091224] border-[#294473] text-white placeholder-slate-500 focus:border-blue-500 focus:ring-blue-500/20'
-                          : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400 focus:bg-white focus:border-blue-600 focus:ring-blue-500/15'
-                      }`}
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className={`block text-xs font-bold ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
-                      Password
+              {!isAdminMode && keyMode ? (
+                <form onSubmit={handleKeySubmit} className="space-y-4">
+                  <div>
+                    <label className={`block text-xs font-bold mb-1.5 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                      7-Digit Access Key
                     </label>
+                    <div className="relative">
+                      <KeyRound className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${isDark ? 'text-amber-400' : 'text-amber-600'}`} />
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={7}
+                        value={keyInput}
+                        onChange={(e) => setKeyInput(e.target.value.replace(/\D/g, '').slice(0, 7))}
+                        placeholder="Enter 7-digit key (e.g. 4829103)"
+                        className={`w-full pl-10 pr-4 py-3 rounded-xl border text-base font-mono tracking-widest font-bold focus:outline-none focus:ring-2 transition-all ${
+                          isDark
+                            ? 'bg-[#091224] border-[#294473] text-white placeholder-slate-500 focus:border-amber-500 focus:ring-amber-500/20'
+                            : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400 focus:bg-white focus:border-amber-500 focus:ring-amber-500/15'
+                        }`}
+                        required
+                      />
+                    </div>
                   </div>
-                  <div className="relative">
-                    <Lock className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${isDark ? 'text-slate-400' : 'text-slate-400'}`} />
-                    <input
-                      type={showPassword ? 'text' : 'password'}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Enter your password"
-                      autoComplete="current-password"
-                      className={`w-full pl-10 pr-11 py-3 rounded-xl border text-sm font-medium focus:outline-none focus:ring-2 transition-all ${
-                        isDark
-                          ? 'bg-[#091224] border-[#294473] text-white placeholder-slate-500 focus:border-blue-500 focus:ring-blue-500/20'
-                          : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400 focus:bg-white focus:border-blue-600 focus:ring-blue-500/15'
-                      }`}
-                      required
-                    />
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full py-3.5 px-4 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-60 text-white font-heading font-bold text-sm shadow-lg transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <KeyRound className="w-4 h-4" />
+                    <span>{loading ? (slowNetworkHint ? 'Slow internet — Signing In, please wait...' : 'Signing In...') : 'Login with Key'}</span>
+                    {!loading && <ArrowRight className="w-4 h-4" />}
+                  </button>
+
+                  <div className="text-center pt-1">
                     <button
                       type="button"
-                      onClick={() => setShowPassword(!showPassword)}
-                      className={`absolute right-3 top-1/2 -translate-y-1/2 p-1 cursor-pointer ${
-                        isDark ? 'text-slate-400 hover:text-white' : 'text-slate-400 hover:text-slate-700'
-                      }`}
-                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      onClick={() => { setError(''); setKeyMode(false); }}
+                      className={`text-xs font-bold cursor-pointer hover:underline ${isDark ? 'text-blue-400' : 'text-blue-600'}`}
                     >
-                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      Back to Password Login
                     </button>
                   </div>
-                </div>
+                </form>
+              ) : (
+                <form onSubmit={handleSubmit} className="space-y-4">
+                  <div>
+                    <label className={`block text-xs font-bold mb-1.5 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                      {isAdminMode ? 'Admin Username' : 'Mobile Number, Student ID or Email'}
+                    </label>
+                    <div className="relative">
+                      <Mail className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${isDark ? 'text-slate-400' : 'text-slate-400'}`} />
+                      <input
+                        type="text"
+                        value={identifier}
+                        onChange={(e) => setIdentifier(e.target.value)}
+                        placeholder={isAdminMode ? 'e.g. admincui' : 'e.g. 03001234567 or SP24-BSE-043'}
+                        autoComplete="username"
+                        className={`w-full pl-10 pr-4 py-3 rounded-xl border text-sm font-medium focus:outline-none focus:ring-2 transition-all ${
+                          isDark
+                            ? 'bg-[#091224] border-[#294473] text-white placeholder-slate-500 focus:border-blue-500 focus:ring-blue-500/20'
+                            : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400 focus:bg-white focus:border-blue-600 focus:ring-blue-500/15'
+                        }`}
+                        required
+                      />
+                    </div>
+                  </div>
 
-                <button
-                  type="submit"
-                  disabled={loading}
-                  className="w-full py-3.5 px-4 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-60 text-white font-heading font-bold text-sm shadow-lg transition-colors flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>{loading ? (slowNetworkHint ? 'Slow internet — Signing In, please wait...' : 'Signing In...') : 'Login'}</span>
-                  {!loading && <ArrowRight className="w-4 h-4" />}
-                </button>
-              </form>
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className={`block text-xs font-bold ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                        Password
+                      </label>
+                      {!isAdminMode && (
+                        <button
+                          type="button"
+                          onClick={() => { setError(''); setKeyMode(true); }}
+                          className={`text-xs font-bold inline-flex items-center gap-1 cursor-pointer hover:underline ${
+                            isDark ? 'text-amber-400' : 'text-amber-600'
+                          }`}
+                        >
+                          <KeyRound className="w-3.5 h-3.5" />
+                          <span>Login with 7-Digit Key</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="relative">
+                      <Lock className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${isDark ? 'text-slate-400' : 'text-slate-400'}`} />
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Enter your password"
+                        autoComplete="current-password"
+                        className={`w-full pl-10 pr-11 py-3 rounded-xl border text-sm font-medium focus:outline-none focus:ring-2 transition-all ${
+                          isDark
+                            ? 'bg-[#091224] border-[#294473] text-white placeholder-slate-500 focus:border-blue-500 focus:ring-blue-500/20'
+                            : 'bg-slate-50 border-slate-300 text-slate-900 placeholder-slate-400 focus:bg-white focus:border-blue-600 focus:ring-blue-500/15'
+                        }`}
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword(!showPassword)}
+                        className={`absolute right-3 top-1/2 -translate-y-1/2 p-1 cursor-pointer ${
+                          isDark ? 'text-slate-400 hover:text-white' : 'text-slate-400 hover:text-slate-700'
+                        }`}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full py-3.5 px-4 rounded-xl bg-[#2563eb] hover:bg-[#1d4ed8] disabled:opacity-60 text-white font-heading font-bold text-sm shadow-lg transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>{loading ? (slowNetworkHint ? 'Slow internet — Signing In, please wait...' : 'Signing In...') : 'Login'}</span>
+                    {!loading && <ArrowRight className="w-4 h-4" />}
+                  </button>
+                </form>
+              )}
         </div>
       </div>
     </div>
