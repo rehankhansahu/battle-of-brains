@@ -2714,13 +2714,13 @@ export default function StudentPortal({
             {isSidebarCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <img
               src="/images/comsats-logo.jpg"
               alt="COMSATS University Islamabad Logo"
               className="w-8 h-8 rounded-full object-cover bg-white p-0.5 border border-slate-200 shrink-0"
             />
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 whitespace-nowrap">
               <span className="font-heading font-black text-sm tracking-tight text-blue-600">BATTLE</span>
               <span className={`font-heading font-black text-sm tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>OF BRAINS</span>
               <span className={`hidden sm:inline-block text-[9px] font-mono font-bold px-1.5 py-0.5 rounded border ${
@@ -2733,7 +2733,7 @@ export default function StudentPortal({
         </div>
 
         {/* Right Action Buttons - Clean Solid & Compact */}
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
 
           {/* PROMINENT MARKS DISPLAY BADGE */}
           <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-800 text-white text-xs font-mono font-bold">
@@ -2783,11 +2783,11 @@ export default function StudentPortal({
             title="Return to Public Website"
           >
             <ExternalLink className="w-3.5 h-3.5 text-blue-600" />
-            <span className="hidden md:inline">Website</span>
+            <span className="hidden lg:inline">Website</span>
           </button>
 
           {/* User Profile Pill */}
-          <div className={`hidden md:flex items-center gap-2 px-2.5 py-1 rounded-lg border text-xs ${
+          <div className={`hidden xl:flex items-center gap-2 px-2.5 py-1 rounded-lg border text-xs ${
             isDark ? 'border-slate-700 bg-slate-800 text-slate-100' : 'border-slate-200 bg-slate-50 text-slate-800'
           }`}>
             <div className="w-6 h-6 rounded-md bg-blue-600 text-white font-black flex items-center justify-center text-[10px]">
@@ -4572,9 +4572,9 @@ export default function StudentPortal({
 
                     {/* Attempt Records Selector Bar (for students who took quiz 1st time, 2nd time, etc.) */}
                     {attemptsHistory.length > 1 && (
-                      <div className="max-w-xl mx-auto p-3 rounded-2xl bg-sky-50 border border-sky-200">
-                        <div className="text-[11px] font-bold text-slate-600 uppercase tracking-wider mb-2 flex items-center justify-center gap-1.5">
-                          <RotateCcw className="w-3.5 h-3.5 text-blue-600" />
+                      <div className={`max-w-xl mx-auto p-3 rounded-2xl border ${isDark ? 'bg-slate-800/70 border-slate-700' : 'bg-sky-50 border-sky-200'}`}>
+                        <div className={`text-[11px] font-bold uppercase tracking-wider mb-2 flex items-center justify-center gap-1.5 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                          <RotateCcw className="w-3.5 h-3.5 text-blue-500" />
                           <span>Recorded Attempts ({attemptsHistory.length} Attempts Available)</span>
                         </div>
                         <div className="flex flex-wrap items-center justify-center gap-2">
@@ -4588,6 +4588,8 @@ export default function StudentPortal({
                                 className={`px-3 py-1.5 rounded-xl text-xs font-mono font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
                                   isSelected
                                     ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30 ring-2 ring-blue-400'
+                                    : isDark
+                                    ? 'bg-slate-900 text-slate-200 hover:bg-slate-700 border border-slate-700'
                                     : 'bg-white text-slate-700 hover:bg-sky-100 border border-slate-300'
                                 }`}
                               >
@@ -4606,36 +4608,36 @@ export default function StudentPortal({
 
                     {/* Detailed Marks Cards Grid */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-xl mx-auto text-left">
-                      <div className="p-3.5 rounded-2xl bg-sky-50 border border-sky-200">
-                        <span className="text-[11px] font-bold text-slate-500 block">Total Marks:</span>
-                        <strong className="text-xl sm:text-2xl font-heading font-black text-blue-700">
-                          {activeDisplayResult.score} <span className="text-xs text-slate-500 font-normal font-sans">/ {activeDisplayResult.maxScore || activeDisplayResult.totalQuestions || 14}</span>
+                      <div className={`p-3.5 rounded-2xl border ${isDark ? 'bg-slate-800/80 border-slate-700' : 'bg-sky-50 border-sky-200'}`}>
+                        <span className={`text-[11px] font-bold block ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Total Marks:</span>
+                        <strong className={`text-xl sm:text-2xl font-heading font-black ${isDark ? 'text-blue-400' : 'text-blue-700'}`}>
+                          {activeDisplayResult.score} <span className={`text-xs font-normal font-sans ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>/ {activeDisplayResult.maxScore || activeDisplayResult.totalQuestions || 14}</span>
                         </strong>
                       </div>
 
-                      <div className="p-3.5 rounded-2xl bg-sky-50 border border-sky-200">
-                        <span className="text-[11px] font-bold text-slate-500 block">Percentage:</span>
-                        <strong className="text-xl sm:text-2xl font-heading font-black text-emerald-700">
+                      <div className={`p-3.5 rounded-2xl border ${isDark ? 'bg-slate-800/80 border-slate-700' : 'bg-sky-50 border-sky-200'}`}>
+                        <span className={`text-[11px] font-bold block ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Percentage:</span>
+                        <strong className={`text-xl sm:text-2xl font-heading font-black ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
                           {activeDisplayResult.percentage ?? Math.round((activeDisplayResult.score / ((activeDisplayResult.maxScore || activeDisplayResult.totalQuestions || 14) || 1)) * 100)}%
                         </strong>
                       </div>
 
-                      <div className="p-3.5 rounded-2xl bg-sky-50 border border-sky-200">
-                        <span className="text-[11px] font-bold text-slate-500 block">Correct Answers:</span>
-                        <strong className="text-xl sm:text-2xl font-heading font-black text-emerald-600">
+                      <div className={`p-3.5 rounded-2xl border ${isDark ? 'bg-slate-800/80 border-slate-700' : 'bg-sky-50 border-sky-200'}`}>
+                        <span className={`text-[11px] font-bold block ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Correct Answers:</span>
+                        <strong className={`text-xl sm:text-2xl font-heading font-black ${isDark ? 'text-emerald-400' : 'text-emerald-600'}`}>
                           {activeDisplayResult.correctCount ?? activeDisplayResult.score ?? 0}
                         </strong>
-                        <span className="text-[10px] text-slate-500 block font-medium">out of {activeDisplayResult.totalQuestions || 14} questions</span>
+                        <span className={`text-[10px] block font-medium ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>out of {activeDisplayResult.totalQuestions || 14} questions</span>
                       </div>
 
-                      <div className="p-3.5 rounded-2xl bg-sky-50 border border-sky-200">
-                        <span className="text-[11px] font-bold text-slate-500 block">Wrong / Skipped:</span>
-                        <strong className="text-xl sm:text-2xl font-heading font-black text-rose-600">
+                      <div className={`p-3.5 rounded-2xl border ${isDark ? 'bg-slate-800/80 border-slate-700' : 'bg-sky-50 border-sky-200'}`}>
+                        <span className={`text-[11px] font-bold block ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Wrong / Skipped:</span>
+                        <strong className={`text-xl sm:text-2xl font-heading font-black ${isDark ? 'text-rose-400' : 'text-rose-600'}`}>
                           {(activeDisplayResult.incorrectCount !== undefined || activeDisplayResult.skippedCount !== undefined)
                             ? ((activeDisplayResult.incorrectCount ?? 0) + (activeDisplayResult.skippedCount ?? 0))
                             : Math.max(0, (activeDisplayResult.totalQuestions || 0) - (activeDisplayResult.correctCount ?? activeDisplayResult.score ?? 0))}
                         </strong>
-                        <span className="text-[10px] text-slate-500 block font-medium">incorrect / unanswered</span>
+                        <span className={`text-[10px] block font-medium ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>incorrect / unanswered</span>
                       </div>
                     </div>
 
@@ -4765,6 +4767,7 @@ export default function StudentPortal({
                     )}
 
                     <StudentQuizList
+                      isDark={isDark}
                       onStartQuiz={(quizId) => {
                         setQuizError('');
                         openQuizRules(1, quizId);
@@ -4996,7 +4999,7 @@ export default function StudentPortal({
       {/* MODAL 1: ADD TEAM MEMBER MODAL */}
       {/* ======================================================== */}
       {showInviteModal && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
           <div className="w-full max-w-lg rounded-2xl bg-white border border-slate-200 p-6 sm:p-7 shadow-2xl relative space-y-5 text-slate-900">
             <div className="flex items-center justify-between pb-3 border-b border-slate-200">
               <div className="flex items-center gap-2">
@@ -5118,7 +5121,7 @@ export default function StudentPortal({
       {/* MODAL 2: PRINTABLE ADMIT CARD MODAL */}
       {/* ======================================================== */}
       {showPassModal && currentUser && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/90 backdrop-blur-md animate-fadeIn">
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/90 backdrop-blur-md animate-fadeIn">
           <div className="bg-slate-950 border border-blue-500/40 w-full max-w-lg rounded-3xl p-6 sm:p-8 shadow-2xl relative space-y-6">
             <div className="flex items-center justify-between pb-3 border-b border-slate-800">
               <h4 className="font-heading font-black text-white text-base flex items-center gap-2">
@@ -5178,7 +5181,7 @@ export default function StudentPortal({
       {/* MODAL 3: ANTI-CHEAT MALPRACTICE VIOLATION POPUP */}
       {/* ======================================================== */}
       {showViolationModal && (
-        <div className="fixed inset-0 z-70 flex items-center justify-center p-4 sm:p-6 bg-slate-950/85 backdrop-blur-xl animate-fadeIn">
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 sm:p-6 bg-slate-950/85 backdrop-blur-xl animate-fadeIn">
           <div className="proctor-modal-container relative w-full max-w-lg bg-gradient-to-b from-[#180e14] via-[#120a10] to-[#0c050a] border border-rose-500/40 rounded-3xl p-6 sm:p-8 shadow-[0_25px_70px_rgba(244,63,94,0.35)] text-center space-y-6 overflow-hidden ring-1 ring-rose-500/20">
 
             {/* Ambient Red Glow */}
@@ -5252,7 +5255,7 @@ export default function StudentPortal({
       {/* MODAL 3B: PRE-START EXAM RULES & ZERO-TOLERANCE WARNING */}
       {/* ======================================================== */}
       {showQuizRulesModal && (
-        <div className="fixed inset-0 z-70 flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-xl animate-fadeIn">
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-slate-950/80 backdrop-blur-xl animate-fadeIn">
           <div className={`relative w-full max-w-lg max-h-[94dvh] overflow-y-auto rounded-2xl p-4 sm:p-5 shadow-2xl space-y-3 border-2 ${
             isDark
               ? 'proctor-modal-container bg-gradient-to-b from-[#1a1408] via-[#120f08] to-[#0c0a05] border-amber-500/50 ring-1 ring-amber-500/20'
@@ -5478,7 +5481,7 @@ export default function StudentPortal({
         const completedDate = new Date(transcriptData.completedAt || Date.now());
 
         return (
-          <div className="fixed inset-0 z-80 flex items-center justify-center p-3 sm:p-6 bg-black/90 backdrop-blur-md animate-fadeIn overflow-y-auto">
+          <div className="fixed inset-0 z-[80] flex items-center justify-center p-3 sm:p-6 bg-black/90 backdrop-blur-md animate-fadeIn overflow-y-auto">
             <div className="bg-slate-950 border border-blue-500/40 w-full max-w-2xl rounded-3xl p-5 sm:p-7 shadow-2xl relative space-y-5 my-auto">
               
               {/* Modal Top Bar (Screen Only - Hidden in Print) */}

@@ -57,6 +57,7 @@ export default function Navbar({
 
   return (
     <nav
+      style={{ backgroundColor: currentTheme === 'light' ? '#ffffff' : '#091428' }}
       className={`fixed top-0 left-0 right-0 z-50 transition-all duration-200 ${
         currentTheme === 'light'
           ? isScrolled
@@ -71,22 +72,25 @@ export default function Navbar({
         <div className="flex items-center justify-between">
           
           {/* Brand Logo */}
-          <a href="#hero" className="flex items-center gap-2.5 group">
+          <a href="#hero" className="flex items-center gap-2.5 group shrink-0">
             <img
               src="/images/comsats-logo.jpg"
               alt="COMSATS University Islamabad Logo"
               className="w-10 h-10 rounded-full object-cover bg-white p-0.5 border border-slate-200 shadow-sm shrink-0 group-hover:scale-105 transition-transform"
             />
             
-            <div className="flex items-center">
-              <span className={`font-heading font-black text-xl tracking-tight ${
+            <div className="flex items-center whitespace-nowrap">
+              <span className={`font-heading font-black text-lg sm:text-xl tracking-tight ${
                 currentTheme === 'light' ? 'text-[#1d4ed8]' : 'text-[#3b82f6]'
               }`}>
                 BATTLE
               </span>
-              <span className={`font-heading font-black text-xl tracking-tight ml-1.5 ${
-                currentTheme === 'light' ? 'text-slate-900' : 'text-white'
-              }`}>
+              <span
+                style={{ color: currentTheme === 'light' ? '#0f172a' : '#ffffff' }}
+                className={`font-heading font-black text-lg sm:text-xl tracking-tight ml-1.5 ${
+                  currentTheme === 'light' ? 'text-slate-900' : 'text-white'
+                }`}
+              >
                 OF BRAINS
               </span>
             </div>

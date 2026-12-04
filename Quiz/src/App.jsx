@@ -93,12 +93,12 @@ export default function App() {
   const [participants, setParticipants] = useState(() => getStoredParticipants());
   const [liveQuizLock, setLiveQuizLock] = useState({ active: false, manual: false, title: '' });
 
-  // Synchronize with Central Server Database (Multi-user real-time support)
+  // Synchronize with Central Server Database (Multi-user real-time support, paused when inside portals or hidden)
   useEffect(() => {
     let isMounted = true;
     let fetchInFlight = false;
     const fetchCentralData = async () => {
-      if (fetchInFlight || document.hidden) return;
+      if (fetchInFlight || document.hidden || isAdminOpen || isStudentPortalOpen) return;
       fetchInFlight = true;
       try {
         const [compData, candidates] = await Promise.all([
@@ -128,13 +128,12 @@ export default function App() {
     };
 
     fetchCentralData();
-    // Poll every 30 seconds to keep all devices up-to-date without overloading serverless APIs
-    const interval = setInterval(fetchCentralData, 15000);
+    const interval = setInterval(fetchCentralData, 30000);
     return () => {
       isMounted = false;
       clearInterval(interval);
     };
-  }, []);
+  }, [isAdminOpen, isStudentPortalOpen]);
 
   // Smooth-scroll directly to Registration section when redirected to #register
   useEffect(() => {
@@ -150,11 +149,14 @@ export default function App() {
   useEffect(() => {
     const handleHashChange = () => {
       if (window.location.hash === '#login') {
+        setLoginContext('student');
         setIsLoginOpen(true);
       } else if (window.location.hash === '#admin') {
+        setLoginContext('admin');
         if (getAdminAuth()) setIsAdminOpen(true);
         else setIsLoginOpen(true);
       } else if (window.location.hash === '#student') {
+        setLoginContext('student');
         if (getLoggedInStudent()) setIsStudentPortalOpen(true);
         else setIsLoginOpen(true);
       }
@@ -315,7 +317,7 @@ export default function App() {
   };
 
   return (
-    <div className={`min-h-screen flex flex-col font-sans transition-colors duration-300 relative ${
+    <div className={`min-h-screen flex flex-col font-sans transition-colors duration-300 relative overflow-x-hidden ${
       theme === 'light' ? 'bg-[#f8fafc] text-slate-900' : 'bg-[#080d1a] text-slate-100'
     }`}>
       

@@ -489,36 +489,7 @@ export async function apiLoginWithKey(resetKey) {
   }
 }
 
-export async function apiRecoverPasswordWithKey({ identifier, resetKey, newPassword }) {
-  try {
-    const res = await fetchWithTimeoutAndRetry(
-      `${API_BASE}/auth/recover-with-key`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          identifier: String(identifier || '').trim(),
-          resetKey: String(resetKey || '').trim(),
-          ...(newPassword ? { newPassword: String(newPassword) } : {}),
-        }),
-      },
-      { timeoutMs: 30000, retries: 1 }
-    );
-    const data = await safeJson(res);
-    if (res && res.ok && data && data.success) {
-      if (data.token) setStudentAuthToken(data.token);
-      if (data.participant) setLoggedInStudent(data.participant);
-      return data;
-    }
-    return {
-      success: false,
-      requireNewPassword: Boolean(data?.requireNewPassword),
-      error: (data && data.error) || 'Could not verify reset key.',
-    };
-  } catch (err) {
-    return { success: false, error: err.message || 'Connection error.' };
-  }
-}
+// Disabled legacy password recovery helper removed in favor of apiLoginWithKey
 
 // ==========================================
 // ADMIN ROLES: SUPER ADMIN & SUB-ADMINS
@@ -817,21 +788,6 @@ export async function apiStudentLogin(identifier, password) {
       window.dispatchEvent(new CustomEvent('bob_student_login_detected', { detail: loginEvt }));
     } catch {}
     return { success: true, user: found, token: mockToken };
-  } catch (err) {
-    return { success: false, error: err.message };
-  }
-}
-
-export async function apiStudentResetPassword(studentId, email, newPassword) {
-  try {
-    const res = await fetch(`${API_BASE}/auth/reset-password`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ studentId, email, newPassword }),
-    });
-    const data = await safeJson(res);
-    if (!res.ok) throw new Error(data.error || 'Password reset failed.');
-    return { success: true, message: data.message };
   } catch (err) {
     return { success: false, error: err.message };
   }

@@ -18,15 +18,22 @@ const formatCountdown = (ms) => {
   return `${m}m ${sec}s`;
 };
 
-const STATE_BADGE = {
+const STATE_BADGE_LIGHT = {
   LIVE: 'bg-emerald-100 text-emerald-800 border-emerald-300',
   AWAITING_QUESTIONS: 'bg-amber-100 text-amber-800 border-amber-300',
   UPCOMING: 'bg-amber-100 text-amber-800 border-amber-300',
   ENDED: 'bg-slate-100 text-slate-600 border-slate-300',
 };
 
+const STATE_BADGE_DARK = {
+  LIVE: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
+  AWAITING_QUESTIONS: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+  UPCOMING: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+  ENDED: 'bg-slate-800 text-slate-300 border-slate-700',
+};
+
 // All quizzes the admin created: join live ones, wait for upcoming ones, request retakes for past ones
-export default function StudentQuizList({ onStartQuiz }) {
+export default function StudentQuizList({ onStartQuiz, isDark = false }) {
   const [quizzes, setQuizzes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -199,10 +206,12 @@ export default function StudentQuizList({ onStartQuiz }) {
     return null;
   };
 
+  const STATE_BADGE = isDark ? STATE_BADGE_DARK : STATE_BADGE_LIGHT;
+
   const statusLine = (q) => {
     if (q.myStatus === 'CANCELLED' || q.isCancelled || cancelledLocalSet.has(q.id)) {
       return (
-        <span className="inline-flex items-center gap-1 text-rose-700 font-bold">
+        <span className={`inline-flex items-center gap-1 font-bold ${isDark ? 'text-rose-400' : 'text-rose-700'}`}>
           <Ban className="w-3.5 h-3.5" />
           Cancelled by Admin — permanently blocked and cannot be reopened.
         </span>
@@ -210,7 +219,7 @@ export default function StudentQuizList({ onStartQuiz }) {
     }
     if (q.myStatus === 'LOCKED' || q.isLockedPendingAdmin) {
       return (
-        <span className="inline-flex items-center gap-1 text-amber-800 font-bold">
+        <span className={`inline-flex items-center gap-1 font-bold ${isDark ? 'text-amber-300' : 'text-amber-800'}`}>
           <Lock className="w-3.5 h-3.5" />
           Locked for security rule violation — waiting for admin decision.
         </span>
@@ -219,7 +228,7 @@ export default function StudentQuizList({ onStartQuiz }) {
     switch (q.myStatus) {
       case 'ATTEMPTED':
         return (
-          <span className="inline-flex items-center gap-1 text-emerald-700">
+          <span className={`inline-flex items-center gap-1 ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>
             <CheckCircle2 className="w-3.5 h-3.5" />
             Attempted{q.attemptsCount > 1 ? ` ${q.attemptsCount}×` : ''} • Score {q.lastScore ?? 0}/{q.questionCount}
             {q.lastAttemptStatus === 'terminated' ? ' (closed for rule violation)' : ''}
@@ -227,47 +236,55 @@ export default function StudentQuizList({ onStartQuiz }) {
         );
       case 'MISSED':
         return (
-          <span className="inline-flex items-center gap-1 text-rose-700">
+          <span className={`inline-flex items-center gap-1 ${isDark ? 'text-rose-400' : 'text-rose-700'}`}>
             <XCircle className="w-3.5 h-3.5" /> Missed — you did not attempt this quiz
           </span>
         );
       case 'IN_PROGRESS':
-        return <span className="text-blue-700">In progress — resume before the timer runs out</span>;
+        return <span className={isDark ? 'text-blue-400' : 'text-blue-700'}>In progress — resume before the timer runs out</span>;
       case 'AVAILABLE':
-        return <span className="text-emerald-700">Live now — you can join</span>;
+        return <span className={isDark ? 'text-emerald-400' : 'text-emerald-700'}>Live now — you can join</span>;
       case 'AWAITING_QUESTIONS':
-        return <span className="text-amber-800 font-bold">Starting shortly — the administrator is loading the questions</span>;
+        return <span className={`font-bold ${isDark ? 'text-amber-300' : 'text-amber-800'}`}>Starting shortly — the administrator is loading the questions</span>;
       default:
-        return <span className="text-amber-700">Upcoming</span>;
+        return <span className={isDark ? 'text-amber-400' : 'text-amber-700'}>Upcoming</span>;
     }
   };
 
   const renderQuiz = (q) => (
-    <div key={q.id} className="p-3.5 sm:p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-2.5 text-left">
+    <div key={q.id} className={`p-3.5 sm:p-4 rounded-lg border space-y-2.5 text-left ${
+      isDark ? 'bg-slate-800/75 border-slate-700 text-slate-100' : 'bg-slate-50 border-slate-200 text-slate-900'
+    }`}>
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
         <div className="min-w-0 space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
-            <h4 className="font-heading font-black text-slate-900 text-sm sm:text-base">{q.title}</h4>
+            <h4 className={`font-heading font-black text-sm sm:text-base ${isDark ? 'text-white' : 'text-slate-900'}`}>{q.title}</h4>
             <span className={`px-2 py-0.5 rounded border text-[10px] font-bold uppercase ${STATE_BADGE[q.state] || ''}`}>
               {q.state === 'LIVE' ? '● Live' : q.state === 'AWAITING_QUESTIONS' ? 'Starting Shortly' : q.state === 'UPCOMING' ? 'Upcoming' : 'Ended'}
             </span>
             {q.subjectFilter && q.subjectFilter !== 'All Subjects' && (
-              <span className="px-2 py-0.5 rounded bg-white text-slate-700 border border-slate-200 text-[10px] font-semibold">
+              <span className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${
+                isDark ? 'bg-slate-900 text-slate-200 border-slate-700' : 'bg-white text-slate-700 border-slate-200'
+              }`}>
                 {q.subjectFilter}
               </span>
             )}
             {q.questionSet && (
-              <span className="px-2 py-0.5 rounded bg-white text-slate-700 border border-slate-200 text-[10px] font-semibold">
+              <span className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${
+                isDark ? 'bg-slate-900 text-slate-200 border-slate-700' : 'bg-white text-slate-700 border-slate-200'
+              }`}>
                 {q.questionSet}
               </span>
             )}
             {q.difficultyFilter && q.difficultyFilter !== 'All Levels' && (
-              <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-semibold">
+              <span className={`px-2 py-0.5 rounded border text-[10px] font-semibold ${
+                isDark ? 'bg-amber-500/20 text-amber-300 border-amber-500/30' : 'bg-amber-50 text-amber-800 border-amber-200'
+              }`}>
                 {q.difficultyFilter}
               </span>
             )}
           </div>
-          <div className="text-xs text-slate-600 flex flex-wrap gap-x-4 gap-y-0.5">
+          <div className={`text-xs flex flex-wrap gap-x-4 gap-y-0.5 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
             <span className="inline-flex items-center gap-1">
               <CalendarClock className="w-3.5 h-3.5" />
               {q.startAt ? formatWhen(q.startAt) : 'Start time not set'}
@@ -277,20 +294,22 @@ export default function StudentQuizList({ onStartQuiz }) {
           </div>
           <div className="text-xs font-semibold">{statusLine(q)}</div>
           {q.retakeRequest?.status === 'REJECTED' && (
-            <div className="text-[11px] text-rose-700">
+            <div className={`text-[11px] ${isDark ? 'text-rose-400' : 'text-rose-700'}`}>
               Your last retake request was declined{q.retakeRequest.adminNote ? `: "${q.retakeRequest.adminNote}"` : '.'}
             </div>
           )}
           {q.hasRetakePermission && q.myStatus !== 'IN_PROGRESS' && (
-            <div className="text-[11px] text-emerald-700 font-bold">Retake approved by the admin — you have one more attempt.</div>
+            <div className={`text-[11px] font-bold ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>Retake approved by the admin — you have one more attempt.</div>
           )}
         </div>
         <div className="shrink-0">{renderAction(q)}</div>
       </div>
 
       {requestingFor === q.id && (
-        <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 space-y-2">
-          <label className="text-xs font-bold text-indigo-900 block">
+        <div className={`p-3 rounded-xl border space-y-2 ${
+          isDark ? 'bg-indigo-950/60 border-indigo-500/40' : 'bg-indigo-50 border-indigo-200'
+        }`}>
+          <label className={`text-xs font-bold block ${isDark ? 'text-indigo-200' : 'text-indigo-900'}`}>
             Why do you need a retake? (the admin will see this)
           </label>
           <textarea
@@ -299,7 +318,9 @@ export default function StudentQuizList({ onStartQuiz }) {
             maxLength={500}
             rows={2}
             placeholder={q.myStatus === 'MISSED' ? 'e.g. I could not attend because…' : 'e.g. My internet disconnected during the quiz…'}
-            className="w-full px-3 py-2 rounded-lg border border-indigo-200 text-sm text-slate-900 bg-white"
+            className={`w-full px-3 py-2 rounded-lg border text-sm ${
+              isDark ? 'bg-slate-900 border-indigo-500/40 text-white placeholder-slate-400' : 'bg-white border-indigo-200 text-slate-900'
+            }`}
           />
           <div className="flex gap-2">
             <button
@@ -313,7 +334,9 @@ export default function StudentQuizList({ onStartQuiz }) {
             <button
               type="button"
               onClick={() => setRequestingFor(null)}
-              className="px-4 py-2 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-bold cursor-pointer"
+              className={`px-4 py-2 rounded-lg border text-xs font-bold cursor-pointer ${
+                isDark ? 'bg-slate-800 border-slate-700 text-slate-200' : 'bg-white border-slate-300 text-slate-700'
+              }`}
             >
               Cancel
             </button>
@@ -325,24 +348,28 @@ export default function StudentQuizList({ onStartQuiz }) {
 
   const section = (title, list, empty) => (
     <div className="space-y-3">
-      <h3 className="text-xs font-black uppercase tracking-wider text-slate-600">{title} ({list.length})</h3>
-      {list.length === 0 ? <p className="text-xs text-slate-500">{empty}</p> : list.map(renderQuiz)}
+      <h3 className={`text-xs font-black uppercase tracking-wider ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>{title} ({list.length})</h3>
+      {list.length === 0 ? <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>{empty}</p> : list.map(renderQuiz)}
     </div>
   );
 
   return (
-    <div className="p-4 sm:p-5 rounded-xl bg-white border border-slate-200 space-y-4 text-slate-900">
-      <div className="flex items-center justify-between gap-3 pb-3 border-b border-slate-200">
+    <div className={`p-4 sm:p-5 rounded-xl border space-y-4 ${
+      isDark ? 'bg-slate-900/90 border-slate-800 text-slate-100' : 'bg-white border-slate-200 text-slate-900'
+    }`}>
+      <div className={`flex items-center justify-between gap-3 pb-3 border-b ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
         <div>
-          <h3 className="text-base sm:text-lg font-heading font-black text-slate-900">Published Quizzes &amp; Exam Schedule</h3>
-          <p className="text-xs text-slate-500">
+          <h3 className={`text-base sm:text-lg font-heading font-black ${isDark ? 'text-white' : 'text-slate-900'}`}>Published Quizzes &amp; Exam Schedule</h3>
+          <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
             Select a live quiz to enter full-screen exam mode, track upcoming schedules, or request a retake.
           </p>
         </div>
         <button
           type="button"
           onClick={() => load()}
-          className="p-2 rounded-lg bg-slate-50 border border-slate-200 hover:bg-slate-100 text-slate-700 cursor-pointer"
+          className={`p-2 rounded-lg border cursor-pointer ${
+            isDark ? 'bg-slate-800 border-slate-700 hover:bg-slate-700 text-slate-200' : 'bg-slate-50 border-slate-200 hover:bg-slate-100 text-slate-700'
+          }`}
           title="Refresh"
         >
           <RotateCcw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
@@ -350,20 +377,24 @@ export default function StudentQuizList({ onStartQuiz }) {
       </div>
 
       {notice && (
-        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-800 text-xs font-semibold flex items-center gap-2">
+        <div className={`p-3 rounded-xl border text-xs font-semibold flex items-center gap-2 ${
+          isDark ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-emerald-50 border-emerald-300 text-emerald-800'
+        }`}>
           <CheckCircle2 className="w-4 h-4 shrink-0" /> <span>{notice}</span>
         </div>
       )}
       {error && (
-        <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-rose-800 text-xs font-semibold flex items-center gap-2">
+        <div className={`p-3 rounded-xl border text-xs font-semibold flex items-center gap-2 ${
+          isDark ? 'bg-rose-500/15 border-rose-500/40 text-rose-300' : 'bg-rose-50 border-rose-300 text-rose-800'
+        }`}>
           <AlertCircle className="w-4 h-4 shrink-0" /> <span>{error}</span>
         </div>
       )}
 
       {loading && quizzes.length === 0 ? (
-        <p className="text-sm text-slate-500">Loading quizzes…</p>
+        <p className={`text-sm ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Loading quizzes…</p>
       ) : quizzes.length === 0 && !error ? (
-        <p className="text-sm text-slate-600">No quizzes have been published yet. Check back soon.</p>
+        <p className={`text-sm ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>No quizzes have been published yet. Check back soon.</p>
       ) : (
         <>
           {section('Live now', live, 'No quiz is live right now.')}

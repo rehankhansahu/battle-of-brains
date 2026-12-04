@@ -12,7 +12,7 @@ import {
   Users,
   AlertCircle,
 } from 'lucide-react';
-import { apiAdminGetParticipantsCredentials, apiAdminResetStudentPassword } from '../../utils/api';
+import { apiAdminGetParticipantsCredentials, apiAdminResetStudentPassword, apiGetCompetition } from '../../utils/api';
 
 function extractRollPrefix(studentId) {
   const s = String(studentId || '').trim().toUpperCase();
@@ -24,8 +24,9 @@ function extractRollPrefix(studentId) {
   return s;
 }
 
-export default function ParticipantsCredentialsManager({ isDark = true }) {
+export default function ParticipantsCredentialsManager({ isDark = true, maxParticipants = 50 }) {
   const [rows, setRows] = useState([]);
+  const [liveMaxParticipants, setLiveMaxParticipants] = useState(maxParticipants);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
@@ -56,10 +57,22 @@ export default function ParticipantsCredentialsManager({ isDark = true }) {
     }
   };
 
+  useEffect(() => {
+    setLiveMaxParticipants(maxParticipants);
+  }, [maxParticipants]);
+
   const loadCredentials = async () => {
     setLoading(true);
     setError('');
-    const res = await apiAdminGetParticipantsCredentials();
+    const [res, comp] = await Promise.all([
+      apiAdminGetParticipantsCredentials(),
+      apiGetCompetition().catch(() => null),
+    ]);
+    if (comp?.registrationCapacity && comp.registrationCapacity.maxParticipants !== undefined) {
+      setLiveMaxParticipants(comp.registrationCapacity.maxParticipants);
+    } else if (comp?.details && comp.details.maxParticipants !== undefined) {
+      setLiveMaxParticipants(comp.details.maxParticipants);
+    }
     if (res && res.success && Array.isArray(res.credentials)) {
       setRows(res.credentials);
     } else {
@@ -182,7 +195,7 @@ export default function ParticipantsCredentialsManager({ isDark = true }) {
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-xl font-heading font-black">Participants Credentials</h2>
                 <span className="px-2.5 py-0.5 rounded-full text-xs font-mono font-bold bg-blue-500/15 text-blue-400 border border-blue-500/30">
-                  {rows.length} / 50 Enrolled
+                  {Number(liveMaxParticipants) === 0 ? `${rows.length} Enrolled` : `${rows.length} / ${liveMaxParticipants} Enrolled`}
                 </span>
               </div>
               <p className={`text-xs mt-1 ${muted}`}>

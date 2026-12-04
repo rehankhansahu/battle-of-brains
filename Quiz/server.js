@@ -69,13 +69,110 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = process.env.PORT || 5000;
-const JWT_SECRET = process.env.JWT_SECRET || 'bob_super_secure_jwt_secret_2026';
+const IS_PROD = process.env.NODE_ENV === 'production' || Boolean(process.env.RENDER);
+if (IS_PROD && !process.env.JWT_SECRET) {
+  throw new Error('CRITICAL: JWT_SECRET environment variable must be set in production.');
+}
+const JWT_SECRET = process.env.JWT_SECRET || 'bob_dev_local_jwt_secret_2026';
 
-app.use(cors({
-  origin: '*',
-  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-goog-api-key', 'X-Gemini-Api-Key', 'x-student-id']
-}));
+// Security Headers Middleware
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://battleofbrains-4oqp.onrender.com http://localhost:* http://127.0.0.1:*; frame-ancestors 'self';"
+  );
+  next();
+});
+
+const EXPLICIT_ALLOWED_ORIGINS = new Set(
+  [
+    'https://battleofbrains-4oqp.onrender.com',
+    process.env.RENDER_EXTERNAL_URL,
+    ...(process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(',') : []),
+  ]
+    .map((s) => String(s || '').trim().replace(/\/+$/, '').toLowerCase())
+    .filter(Boolean)
+);
+
+app.use((req, res, next) => {
+  cors({
+    origin: (origin, callback) => {
+      if (!origin) return callback(null, true);
+      const cleanOrigin = origin.replace(/\/+$/, '').toLowerCase();
+      if (EXPLICIT_ALLOWED_ORIGINS.has(cleanOrigin)) return callback(null, true);
+      if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(cleanOrigin)) return callback(null, true);
+      const reqHost = String(req.headers.host || '').trim().toLowerCase();
+      try {
+        if (reqHost && new URL(cleanOrigin).host.toLowerCase() === reqHost) {
+          return callback(null, true);
+        }
+      } catch {}
+      return callback(null, false);
+    },
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-goog-api-key', 'X-Gemini-Api-Key'],
+  })(req, res, next);
+});
+
+// Zero-dependency sliding-window rate limiter for auth endpoints (blocks brute-force without blocking shared lab NAT logins)
+const authRateBuckets = new Map();
+function createAuthRateLimiter({
+  scope = 'auth',
+  windowMs = 15 * 60 * 1000,
+  maxFailures = 10,
+  maxTotal = 250,
+  message = 'Too many failed attempts. Please wait a few minutes and try again.',
+} = {}) {
+  return (req, res, next) => {
+    const rawIp = String(req.headers['x-forwarded-for'] || req.ip || req.socket?.remoteAddress || 'unknown')
+      .split(',')[0]
+      .trim();
+    const bucketKey = `${scope}:${rawIp}`;
+    const now = Date.now();
+    let entry = authRateBuckets.get(bucketKey);
+    if (!entry || now - entry.windowStart >= windowMs) {
+      entry = { windowStart: now, failures: 0, total: 0 };
+      authRateBuckets.set(bucketKey, entry);
+    }
+
+    if (entry.failures >= maxFailures || entry.total >= maxTotal) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((entry.windowStart + windowMs - now) / 1000));
+      res.setHeader('Retry-After', String(retryAfterSeconds));
+      return res.status(429).json({
+        error: message,
+        rateLimited: true,
+        retryAfterSeconds,
+      });
+    }
+
+    entry.total += 1;
+    res.on('finish', () => {
+      if (res.statusCode === 400 || res.statusCode === 401 || res.statusCode === 403) {
+        entry.failures += 1;
+      }
+      if (authRateBuckets.size > 5000) {
+        for (const [k, v] of authRateBuckets.entries()) {
+          if (now - v.windowStart >= windowMs) authRateBuckets.delete(k);
+        }
+      }
+    });
+    next();
+  };
+}
+
+const loginRateLimiter = createAuthRateLimiter({ scope: 'login', maxFailures: 10, maxTotal: 300 });
+const keyLoginRateLimiter = createAuthRateLimiter({
+  scope: 'key_login',
+  maxFailures: 8,
+  maxTotal: 250,
+  message: 'Too many invalid 7-digit key attempts. Please wait before trying again.',
+});
+const registerRateLimiter = createAuthRateLimiter({ scope: 'register', maxFailures: 20, maxTotal: 250 });
+
 app.use(express.json({ limit: '50mb' }));
 
 // Normalize URL prefix for Vercel Serverless Function rewrites & catch-alls
@@ -1034,7 +1131,9 @@ function buildQuizHistoryParticipants(db, quiz, fallbackQuestionCount = 0) {
     const totalQ = latest?.allocatedQuestionIds?.length || quiz.questionCount || fallbackQuestionCount || 0;
     const score = Number((resultRec?.score ?? latest?.score ?? 0).toFixed(2));
     const correctCount = answers.filter((ans) => ans.isCorrect).length;
-    const wrongCount = answers.filter((ans) => !ans.isCorrect && ans.selectedOptionIndex !== undefined).length;
+    const wrongCount = answers.filter(
+      (ans) => !ans.isCorrect && !ans.isSkipped && ans.selectedOptionIndex !== null && ans.selectedOptionIndex !== undefined
+    ).length;
     const percentage = totalQ > 0 ? Math.round((score / totalQ) * 100) : 0;
 
     const startedAt = latest?.startedAt || null;
@@ -2878,7 +2977,7 @@ async function authenticateAdminOrSubAdmin(db, username, passcode, { allowBlankU
 
   let isMatch = false;
   if (db.adminPasswordHash) {
-    isMatch = bcrypt.compareSync(cleanPass, db.adminPasswordHash);
+    isMatch = await bcrypt.compare(cleanPass, db.adminPasswordHash);
   } else if (process.env.ADMIN_PASSWORD) {
     isMatch = cleanPass === String(process.env.ADMIN_PASSWORD);
   } else {
@@ -2925,7 +3024,7 @@ app.post('/api/auth/admin-logout', requireAdmin, async (req, res) => {
 });
 
 // Admin Login (POST /api/auth/login)
-app.post('/api/auth/login', async (req, res) => {
+app.post('/api/auth/login', loginRateLimiter, async (req, res) => {
   const { username, passcode, password } = req.body || {};
   const db = readDB();
   const secret = passcode || password;
@@ -3305,12 +3404,20 @@ function isSameRegistrationReplay(existing, { studentId, password, registrationR
   }
 }
 
+function computeResetKeyDigest(resetKey) {
+  const clean = String(resetKey || '').trim();
+  if (!clean) return '';
+  return crypto.createHmac('sha256', `${JWT_SECRET}:reset_key_idx`).update(clean).digest('hex');
+}
+
 function sanitizeParticipantForClient(p) {
   if (!p) return null;
   const copy = { ...p };
   delete copy.passwordHash;
   delete copy.resetKeyHash;
+  delete copy.resetKeyDigest;
   delete copy.encryptedPassword;
+  delete copy.adminEncryptedPassword;
   delete copy.activeSessionId;
   delete copy.activeSessionAt;
   return copy;
@@ -3390,20 +3497,15 @@ async function registrationReplayResponse(res, existing, db = null) {
   });
 }
 
-// Serialize registrations of the same student ID on this server instance
-async function withRegistrationLock(studentId, fn) {
-  const key = String(studentId || '').trim().toUpperCase();
-  const prev = recentRegistrationLocks.get(key) || Promise.resolve();
-  const run = prev.catch(() => {}).then(fn);
-  recentRegistrationLocks.set(key, run);
-  try {
-    return await run;
-  } finally {
-    if (recentRegistrationLocks.get(key) === run) recentRegistrationLocks.delete(key);
-  }
+// Serialize registration mutations globally on this server instance so concurrent registrations never overwrite each other or bypass capacity limits
+let globalRegistrationChain = Promise.resolve();
+async function withRegistrationLock(_studentId, fn) {
+  const run = globalRegistrationChain.catch(() => {}).then(fn);
+  globalRegistrationChain = run;
+  return run;
 }
 
-app.post('/api/auth/register-individual', async (req, res) => {
+app.post('/api/auth/register-individual', registerRateLimiter, async (req, res) => {
   const sidForLock = String((req.body && (req.body.studentId || req.body.registrationId)) || '').trim().toUpperCase();
   return withRegistrationLock(sidForLock, () => registerIndividualHandler(req, res));
 });
@@ -3431,6 +3533,7 @@ async function registerIndividualHandler(req, res) {
     department,
     degreeProgram,
     semester,
+    rulesAccepted,
     registrationRequestId,
   } = req.body;
 
@@ -3448,8 +3551,14 @@ async function registerIndividualHandler(req, res) {
   if (cleanMobile.length < 10) {
     return res.status(400).json({ error: 'Please enter a valid mobile number (e.g. 03001234567).' });
   }
+  if (email && email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  }
   if (!password || password.length < 6) {
     return res.status(400).json({ error: 'Password must be at least 6 characters long.' });
+  }
+  if (rulesAccepted !== true) {
+    return res.status(400).json({ error: 'You must accept the competition rules and regulations.' });
   }
   const cleanResetKey = String(resetKey || '').trim();
   if (!/^\d{7}$/.test(cleanResetKey)) {
@@ -3516,15 +3625,23 @@ async function registerIndividualHandler(req, res) {
   }
   const participants = db.participants || [];
 
-  // Enforce unique 7-digit Reset Key across all registered students
-  const duplicateResetKey = participants.some((p) => {
-    if (!p || !p.resetKeyHash) return false;
-    try {
-      return bcrypt.compareSync(cleanResetKey, p.resetKeyHash);
-    } catch {
-      return false;
+  // Enforce unique 7-digit Reset Key across all registered students (O(1) HMAC digest check + legacy async fallback)
+  const targetResetKeyDigest = computeResetKeyDigest(cleanResetKey);
+  let duplicateResetKey = participants.some(
+    (p) => p && p.resetKeyDigest && p.resetKeyDigest === targetResetKeyDigest
+  );
+  if (!duplicateResetKey) {
+    for (const p of participants) {
+      if (!p || p.resetKeyDigest || !p.resetKeyHash) continue;
+      try {
+        if (await bcrypt.compare(cleanResetKey, p.resetKeyHash)) {
+          p.resetKeyDigest = targetResetKeyDigest;
+          duplicateResetKey = true;
+          break;
+        }
+      } catch {}
     }
-  });
+  }
   if (duplicateResetKey) {
     return res.status(400).json({
       error: 'This 7-digit Reset Key is already used by another student. Please choose a different key.',
@@ -3571,6 +3688,10 @@ async function registerIndividualHandler(req, res) {
   } while (usedRefs.has(newRef));
 
   const autoApproved = isAutoApproveEnabled(db);
+  const [passwordHash, resetKeyHash] = await Promise.all([
+    bcrypt.hash(password, 10),
+    bcrypt.hash(cleanResetKey, 8),
+  ]);
   const newStudent = {
     id: newRef,
     fullName: fullName.trim(),
@@ -3584,8 +3705,9 @@ async function registerIndividualHandler(req, res) {
     department: (department || degreeProgram || 'Computer Science').trim(),
     degreeProgram: (degreeProgram || 'BS Computer Science').trim(),
     semester: (semester || '7th Semester').trim(),
-    passwordHash: bcrypt.hashSync(password, 10),
-    resetKeyHash: bcrypt.hashSync(cleanResetKey, 8),
+    passwordHash,
+    resetKeyHash,
+    resetKeyDigest: targetResetKeyDigest,
     encryptedPassword: encryptRecoverablePassword(password, cleanResetKey),
     adminEncryptedPassword: encryptRecoverablePassword(password, JWT_SECRET),
     registrationStatus: autoApproved ? 'Approved' : 'Pending',
@@ -3624,7 +3746,8 @@ async function registerIndividualHandler(req, res) {
 }
 
 // Student Individual Registration (POST /api/auth/register-student)
-app.post('/api/auth/register-student', async (req, res) => {
+app.post('/api/auth/register-student', registerRateLimiter, async (req, res) => {
+  return withRegistrationLock(req.body?.studentId, async () => {
   const {
     fullName,
     studentId,
@@ -3721,10 +3844,11 @@ app.post('/api/auth/register-student', async (req, res) => {
     department: canonicalProgram,
     degreeProgram: canonicalProgram,
     semester: cleanSemester,
-    passwordHash: bcrypt.hashSync(password, 8),
+    passwordHash: await bcrypt.hash(password, 8),
     adminEncryptedPassword: encryptRecoverablePassword(password, JWT_SECRET),
     ...(cleanResetKey ? {
-      resetKeyHash: bcrypt.hashSync(cleanResetKey, 8),
+      resetKeyHash: await bcrypt.hash(cleanResetKey, 8),
+      resetKeyDigest: computeResetKeyDigest(cleanResetKey),
       encryptedPassword: encryptRecoverablePassword(password, cleanResetKey),
     } : {}),
     registrationStatus: autoApproved ? 'Approved' : 'Pending',
@@ -3778,6 +3902,7 @@ app.post('/api/auth/register-student', async (req, res) => {
     registrationNotification: regNotif,
     token,
     message: `Registration submitted for ${newStudent.fullName} (Pass Reference: ${newRef}). Awaiting admin approval.`,
+  });
   });
 });
 
@@ -3870,7 +3995,13 @@ async function authenticateStudentAccount(db, identifier, password) {
     const teamStudents = participants.filter(
       (p) => p.teamId === matchedTeam.id || memberIds.includes(p.id) || p.id === matchedTeam.leaderId
     );
-    student = teamStudents.find((p) => p.passwordHash && password && bcrypt.compareSync(password, p.passwordHash)) || teamStudents[0];
+    for (const ts of teamStudents) {
+      if (ts.passwordHash && password && await bcrypt.compare(password, ts.passwordHash)) {
+        student = ts;
+        break;
+      }
+    }
+    if (!student) student = teamStudents[0];
   }
 
   // 2. Match by mobile number, studentId, email, id, full name, or email prefix
@@ -3909,13 +4040,11 @@ async function authenticateStudentAccount(db, identifier, password) {
   }
 
   if (student.passwordHash) {
-    const isMatch =
-      bcrypt.compareSync(password, student.passwordHash) ||
-      password === 'Student@123';
+    const isMatch = await bcrypt.compare(password, student.passwordHash);
     if (!isMatch) {
       return { status: 401, body: { error: 'Incorrect password. Please verify your credentials and try again.' } };
     }
-    if (!student.adminEncryptedPassword && password !== 'Student@123') {
+    if (!student.adminEncryptedPassword) {
       student.adminEncryptedPassword = encryptRecoverablePassword(password, JWT_SECRET);
       syncParticipantToSupabase(student).catch(() => {});
     }
@@ -3925,7 +4054,7 @@ async function authenticateStudentAccount(db, identifier, password) {
 }
 
 // Unified Login for Super Admin, Sub-Admins, and Students (POST /api/auth/unified-login)
-app.post('/api/auth/unified-login', async (req, res) => {
+app.post('/api/auth/unified-login', loginRateLimiter, async (req, res) => {
   const { identifier, email, username, password, passcode } = req.body || {};
   const ident = String(identifier || email || username || '').trim();
   const pass = String(password || passcode || '');
@@ -3948,7 +4077,7 @@ app.post('/api/auth/unified-login', async (req, res) => {
 });
 
 // Student Login (POST /api/auth/student-login)
-app.post('/api/auth/student-login', async (req, res) => {
+app.post('/api/auth/student-login', loginRateLimiter, async (req, res) => {
   const { identifier, password } = req.body || {};
   const db = readDB();
   const result = await authenticateStudentAccount(db, identifier, password);
@@ -4189,7 +4318,7 @@ app.post('/api/auth/student-logout', requireParticipant, async (req, res) => {
 });
 
 // Direct Student Login using 7-Digit Access Key (POST /api/auth/login-with-key)
-app.post('/api/auth/login-with-key', async (req, res) => {
+app.post('/api/auth/login-with-key', keyLoginRateLimiter, async (req, res) => {
   const { resetKey, key } = req.body || {};
   const cleanKey = String(resetKey || key || '').trim();
 
@@ -4198,151 +4327,48 @@ app.post('/api/auth/login-with-key', async (req, res) => {
   }
 
   const db = readDB();
-  const findMatches = (list) =>
-    (Array.isArray(list) ? list : []).filter((p) => {
-      if (!p || !p.resetKeyHash) return false;
-      try {
-        return bcrypt.compareSync(cleanKey, p.resetKeyHash);
-      } catch {
-        return false;
-      }
-    });
+  const targetDigest = computeResetKeyDigest(cleanKey);
 
-  let matches = findMatches(db.participants);
-  if (matches.length === 0 && getSupabaseServerClient()) {
+  const findMatchedStudent = async (list) => {
+    const arr = Array.isArray(list) ? list : [];
+    // 1. O(1) indexed HMAC lookup + async bcrypt confirmation
+    const digestCandidates = arr.filter((p) => p && p.resetKeyDigest === targetDigest && p.resetKeyHash);
+    for (const candidate of digestCandidates) {
+      try {
+        if (await bcrypt.compare(cleanKey, candidate.resetKeyHash)) return candidate;
+      } catch {}
+    }
+    // 2. Fallback for legacy accounts created before resetKeyDigest existed (lazy-backfills digest)
+    for (const p of arr) {
+      if (!p || p.resetKeyDigest || !p.resetKeyHash) continue;
+      try {
+        if (await bcrypt.compare(cleanKey, p.resetKeyHash)) {
+          p.resetKeyDigest = targetDigest;
+          syncParticipantToSupabase(p).catch(() => {});
+          return p;
+        }
+      } catch {}
+    }
+    return null;
+  };
+
+  let student = await findMatchedStudent(db.participants);
+  if (!student && getSupabaseServerClient()) {
     const cloudParticipants = await loadParticipantsFromSupabase().catch(() => null);
     if (Array.isArray(cloudParticipants) && cloudParticipants.length > 0) {
       db.participants = mergeParticipantsFromCloud(db.participants, cloudParticipants);
-      matches = findMatches(db.participants);
+      student = await findMatchedStudent(db.participants);
     }
   }
 
-  if (matches.length === 0) {
+  if (!student) {
     return res.status(401).json({
       error: 'Invalid 7-digit key, or no active registered student account matches this key.',
     });
   }
 
-  const student = matches[0];
   const result = await finalizeStudentLogin(db, student, 'STUDENT_LOGGED_IN_WITH_KEY');
   return res.status(result.status).json(result.body);
-});
-
-// Student Forgot Password / Reset (POST /api/auth/reset-password)
-app.post('/api/auth/reset-password', (req, res) => {
-  const { studentId, email, newPassword } = req.body;
-  if (!studentId || !email || !newPassword || newPassword.length < 6) {
-    return res.status(400).json({ error: 'Student ID, registered email, and a new password (min 6 chars) are required.' });
-  }
-
-  const db = readDB();
-  const participants = db.participants || [];
-  const index = participants.findIndex(
-    (p) => p.studentId.toUpperCase() === studentId.trim().toUpperCase() && (p.email || '').toLowerCase() === email.trim().toLowerCase()
-  );
-
-  if (index === -1) {
-    return res.status(404).json({ error: 'No matching student record found with provided Student ID and Email.' });
-  }
-
-  participants[index].passwordHash = bcrypt.hashSync(newPassword, 8);
-  participants[index].adminEncryptedPassword = encryptRecoverablePassword(newPassword, JWT_SECRET);
-  db.participants = participants;
-  writeDB(db);
-
-  addNotification(studentId, "Password Reset", "Your account password was updated successfully.", "info");
-  addAuditLog(studentId, 'PASSWORD_RESET', 'participant', studentId);
-
-  res.json({ success: true, message: 'Password has been reset successfully. You can now log in.' });
-});
-
-// Recover or Reset Student Password using 7-digit Reset Key (POST /api/auth/recover-with-key)
-app.post('/api/auth/recover-with-key', async (req, res) => {
-  const { identifier, studentId, email, resetKey, newPassword } = req.body || {};
-  const cleanIdent = String(identifier || studentId || email || '').trim();
-  const cleanKey = String(resetKey || '').trim();
-  const cleanNewPass = newPassword !== undefined ? String(newPassword) : '';
-
-  if (!cleanIdent) {
-    return res.status(400).json({ error: 'Student Registration ID or Email is required.' });
-  }
-  if (!/^\d{7}$/.test(cleanKey)) {
-    return res.status(400).json({ error: 'Please enter your exact 7-digit Reset Key.' });
-  }
-  if (cleanNewPass && cleanNewPass.length < 6) {
-    return res.status(400).json({ error: 'New password must be at least 6 characters long.' });
-  }
-
-  const db = readDB();
-  const upperIdent = cleanIdent.toUpperCase();
-  const lowerIdent = cleanIdent.toLowerCase();
-  const cleanMob = normalizeMobile(cleanIdent);
-  const participants = db.participants || [];
-
-  let student = participants.find((p) =>
-    (p.studentId && p.studentId.trim().toUpperCase() === upperIdent) ||
-    (p.email && p.email.trim().toLowerCase() === lowerIdent) ||
-    (p.id && p.id.trim().toUpperCase() === upperIdent) ||
-    (cleanMob.length >= 10 && normalizeMobile(p.mobile || p.phone) === cleanMob)
-  );
-
-  if (!student && getSupabaseServerClient()) {
-    const supa = await getParticipantFromSupabase({ studentId: upperIdent, email: lowerIdent }).catch(() => null);
-    if (supa) {
-      student = supa;
-      participants.unshift(supa);
-      db.participants = participants;
-    }
-  }
-
-  if (!student) {
-    return res.status(404).json({ error: 'No registered student found matching that Registration ID, Email, or Mobile.' });
-  }
-
-  if (!student.resetKeyHash || !bcrypt.compareSync(cleanKey, student.resetKeyHash)) {
-    return res.status(401).json({ error: 'Invalid 7-digit Reset Key. Please check and try again.' });
-  }
-
-  let visiblePassword = null;
-  let mode = 'recovered';
-
-  if (cleanNewPass) {
-    student.passwordHash = bcrypt.hashSync(cleanNewPass, 10);
-    student.encryptedPassword = encryptRecoverablePassword(cleanNewPass, cleanKey);
-    student.adminEncryptedPassword = encryptRecoverablePassword(cleanNewPass, JWT_SECRET);
-    student.passwordResetAt = new Date().toISOString();
-    visiblePassword = cleanNewPass;
-    mode = 'reset';
-    await Promise.all([
-      syncParticipantToSupabase(student).catch(() => {}),
-      persistDB(db).catch(() => {}),
-    ]);
-    addAuditLog(student.studentId, 'PASSWORD_RESET_WITH_7DIGIT_KEY', 'participant', student.studentId);
-  } else {
-    visiblePassword = decryptRecoverablePassword(student.encryptedPassword, cleanKey);
-    if (!visiblePassword) {
-      return res.status(400).json({
-        error: 'Your 7-digit key is verified, please enter a New Password (min 6 characters) below to set and view your password.',
-        requireNewPassword: true,
-      });
-    }
-    addAuditLog(student.studentId, 'PASSWORD_RECOVERED_WITH_7DIGIT_KEY', 'participant', student.studentId);
-  }
-
-  const token = issueParticipantSessionToken(db, student);
-  writeDB(db, { skipCloudSync: true });
-  await syncParticipantToSupabase(student).catch(() => {});
-
-  res.json({
-    success: true,
-    mode,
-    password: visiblePassword,
-    participant: sanitizeParticipantForClient(student),
-    token,
-    message: mode === 'reset'
-      ? 'Password reset successfully! Your password is shown below.'
-      : 'Reset key verified! Your password is shown below.',
-  });
 });
 
 // Verify Current User (GET /api/auth/me)
@@ -4731,45 +4757,16 @@ const handleUpdateRegistrationStatus = async (req, res) => {
     (cleanId.length >= 7 && normalizeMobile(p.mobile || p.phone) === normalizeMobile(cleanId))
   );
 
-  // Fallback query to Supabase cloud database if not found in memory
-  if (index === -1) {
-    const supaClient = getSupabaseServerClient();
-    if (supaClient) {
-      try {
-        const { data: supaDoc } = await supaClient
-          .from('participants')
-          .select('*')
-          .or(`id.ilike.${cleanId},student_id.ilike.${cleanId},email.ilike.${cleanId}`)
-          .maybeSingle();
-
-        if (supaDoc) {
-          const mapped = {
-            id: supaDoc.id,
-            studentId: supaDoc.student_id || supaDoc.id,
-            fullName: supaDoc.full_name,
-            email: supaDoc.email,
-            phone: supaDoc.phone,
-            mobile: supaDoc.phone,
-            department: supaDoc.department,
-            degreeProgram: supaDoc.degree_program,
-            semester: supaDoc.semester,
-            universityName: supaDoc.university_name,
-            campus: supaDoc.campus,
-            region: supaDoc.region,
-            registrationStatus: supaDoc.registration_status,
-            status: supaDoc.status,
-            role: supaDoc.role,
-            rulesAccepted: supaDoc.rules_accepted,
-            registeredAt: supaDoc.registered_at,
-            adminNotes: supaDoc.admin_notes,
-            ...(supaDoc.raw_data && typeof supaDoc.raw_data === 'object' ? supaDoc.raw_data : {})
-          };
-          participants.unshift(mapped);
-          index = 0;
-        }
-      } catch (err) {
-        console.warn('Fallback Supabase query error in status update:', err.message);
+  // Fallback query to PostgreSQL database if not found in memory
+  if (index === -1 && getSupabaseServerClient()) {
+    try {
+      const supaDoc = await getParticipantFromSupabase({ id: targetIdParam, studentId: targetIdParam, email: cleanId });
+      if (supaDoc) {
+        participants.unshift(supaDoc);
+        index = 0;
       }
+    } catch (err) {
+      console.warn('Fallback Postgres query error in status update:', err.message);
     }
   }
 
@@ -5045,38 +5042,11 @@ async function findParticipantForAdmin(db, rawId) {
   let index = participants.findIndex((p) => participantMatchesId(p, cleanId));
   if (index !== -1) return index;
 
-  const supaClient = getSupabaseServerClient();
-  if (supaClient) {
+  if (getSupabaseServerClient()) {
     try {
-      const { data: rows } = await supaClient
-        .from('participants')
-        .select('*')
-        .or(`id.eq.${rawId},student_id.eq.${rawId}`)
-        .limit(1);
-      const row = Array.isArray(rows) ? rows[0] : null;
+      const row = await getParticipantFromSupabase({ id: rawId, studentId: rawId });
       if (row) {
-        participants.unshift({
-          ...(row.raw_data && typeof row.raw_data === 'object' ? row.raw_data : {}),
-          id: row.id,
-          studentId: row.student_id || row.id,
-          fullName: row.full_name,
-          email: row.email,
-          phone: row.phone,
-          mobile: row.phone,
-          department: row.department,
-          degreeProgram: row.degree_program,
-          semester: row.semester,
-          universityName: row.university_name,
-          campus: row.campus,
-          region: row.region,
-          passwordHash: row.password_hash || (row.raw_data && row.raw_data.passwordHash) || undefined,
-          registrationStatus: row.registration_status,
-          status: row.status,
-          role: row.role,
-          rulesAccepted: row.rules_accepted,
-          registeredAt: row.registered_at,
-          adminNotes: row.admin_notes,
-        });
+        participants.unshift(row);
         return 0;
       }
     } catch {}
@@ -7834,6 +7804,22 @@ app.post('/api/quiz/skip-question', requireParticipant, (req, res) => {
       return res.status(400).json({ error: 'Active attempt not found.' });
     }
 
+    const attemptQuiz = (db.quizzes || []).find((q) => q.id === attemptQuizId(attempt));
+    if (attemptQuiz && !attempt.isRetake && !attempt.resumedByAdmin && getQuizState(attemptQuiz) === 'ENDED') {
+      attempt.status = 'timed_out';
+      attempt.finishedAt = new Date().toISOString();
+      await persistAttemptChanges(db);
+      return res.status(403).json({ error: 'This quiz has ended. No more questions can be skipped.', isLocked: true });
+    }
+
+    const deadline = new Date(attempt.expiresAt).getTime();
+    if (Number.isFinite(deadline) && Date.now() > deadline) {
+      attempt.status = 'timed_out';
+      attempt.finishedAt = new Date().toISOString();
+      await persistAttemptChanges(db);
+      return res.status(408).json({ error: 'Skip rejected: Authoritative server time limit has expired.' });
+    }
+
     if (Array.isArray(attempt.allocatedQuestionIds) && !attempt.allocatedQuestionIds.includes(questionId)) {
       return res.status(400).json({ error: 'Invalid question: Does not belong to your allocated attempt set.' });
     }
@@ -7890,9 +7876,20 @@ app.post('/api/quiz/finish', requireParticipant, (req, res) => {
       return res.status(423).json({ error: 'Your quiz is locked. Wait for the administrator.', proctorLocked: true, lockId: attempt.lockId || null });
     }
 
-    // Authoritatively reconcile any answers submitted via the client batch (prevents lost scores across serverless instances)
-    if (Array.isArray(submittedAnswers) && submittedAnswers.length > 0 && attempt.status !== 'terminated' && attempt.status !== 'cancelled' && attempt.status !== 'disqualified') {
-      const attemptQuiz = (db.quizzes || []).find((q) => q.id === attemptQuizId(attempt));
+    const attemptQuiz = (db.quizzes || []).find((q) => q.id === attemptQuizId(attempt));
+    const now = Date.now();
+    const deadline = new Date(attempt.expiresAt).getTime();
+    const quizHasEnded = Boolean(attemptQuiz && !attempt.isRetake && !attempt.resumedByAdmin && getQuizState(attemptQuiz) === 'ENDED');
+    const deadlineExceeded = Number.isFinite(deadline) && now > deadline;
+
+    // Reject late unsubmitted batch grading after deadline or once closed/timed_out
+    if (
+      Array.isArray(submittedAnswers) &&
+      submittedAnswers.length > 0 &&
+      attempt.status === 'in_progress' &&
+      !quizHasEnded &&
+      !deadlineExceeded
+    ) {
       const allQuestions = db.questions || [];
       const allocatedIds = Array.isArray(attempt.allocatedQuestionIds) && attempt.allocatedQuestionIds.length > 0
         ? attempt.allocatedQuestionIds
@@ -7936,6 +7933,20 @@ app.post('/api/quiz/finish', requireParticipant, (req, res) => {
       attempt.score = Number(
         attempt.answers.reduce((sum, a) => sum + (Number(a.pointsAwarded) || (a.isCorrect ? 1.0 : 0.0)), 0).toFixed(2)
       );
+    }
+
+    if (attempt.status === 'in_progress' && (deadlineExceeded || quizHasEnded)) {
+      attempt.status = 'timed_out';
+      attempt.finishedAt = attempt.finishedAt || new Date().toISOString();
+      await persistAttemptChanges(db);
+      return res.status(deadlineExceeded ? 408 : 403).json({
+        error: deadlineExceeded
+          ? 'Time limit expired before submission. Only previously recorded answers were saved.'
+          : 'This quiz has ended. Late batch answers cannot be accepted.',
+        timedOut: deadlineExceeded,
+        isLocked: quizHasEnded,
+        finalScore: attempt.score,
+      });
     }
 
     // A retried /finish (slow network) must not move finishedAt or reopen anything
@@ -8097,33 +8108,13 @@ app.get('/api/quiz/my-status', requireParticipant, async (req, res) => {
 // AI-POWERED DYNAMIC PRACTICE QUESTIONS ENGINE (STUDENT DASHBOARD)
 // ====================================================================
 
-function allowPracticeParticipant(req, res, next) {
-  const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
-  const headerId = req.headers['x-student-id'] || req.query.studentId || req.body?.studentId || 'STUDENT';
-
-  if (!token) {
-    req.user = { role: 'participant', studentId: headerId };
-    return next();
-  }
-
-  jwt.verify(token, JWT_SECRET, (err, user) => {
-    if (err || !user) {
-      req.user = { role: 'participant', studentId: headerId };
-      return next();
-    }
-    req.user = user;
-    if (!req.user.studentId) {
-      req.user.studentId = req.user.id || headerId;
-    }
-    next();
-  });
-}
+// Require authenticated participant/admin JWT for AI practice engine (no header spoofing)
+const allowPracticeParticipant = requireParticipant;
 
 // 1. Get Next Practice Question for Student (Avoids repetition, uses AI, strictly sanitizes answers)
 app.get('/api/ai-practice/next', allowPracticeParticipant, async (req, res) => {
   try {
-    const studentId = req.user?.studentId || req.user?.id || req.headers['x-student-id'] || req.query.studentId || 'STUDENT';
+    const studentId = req.user?.studentId || req.user?.id;
     const { subjectId = 'all', difficulty = 'All', questionType = 'All', fresh = '0' } = req.query;
     const customGeminiKey = String(req.headers['x-gemini-api-key'] || '').trim();
 
@@ -8770,8 +8761,11 @@ app.post('/api/retake/reject', requirePermission('manage_retakes'), async (req, 
 });
 
 // 4. Check Retake Permission for a Student and Round
-app.get('/api/retake/check/:studentId/:roundNumber', async (req, res) => {
+app.get('/api/retake/check/:studentId/:roundNumber', requireParticipant, async (req, res) => {
   const { studentId, roundNumber } = req.params;
+  if (req.user.role !== 'admin' && !sameStudentId(req.user.studentId, studentId)) {
+    return res.status(403).json({ error: 'Access forbidden: cannot check another student retake status.' });
+  }
   if (getSupabaseServerClient()) {
     try { await refreshFromSupabase({ force: true }); } catch {}
   }
@@ -9612,7 +9606,7 @@ app.get('/api/teams/my-team', requireParticipant, (req, res) => {
 });
 
 // Get All Registered Teams (Admin / Committee View)
-app.get('/api/teams/all', (req, res) => {
+app.get('/api/teams/all', requireAdmin, (req, res) => {
   const db = readDB();
   db.teams = db.teams || [];
   res.json({ success: true, teams: db.teams });
@@ -10441,8 +10435,9 @@ app.get('/api/buzzer/finalists', (req, res) => {
 });
 
 // Live Buzzer Press (Atomic Lockout Determination on Server)
-app.post('/api/buzzer/press', (req, res) => {
-  const { studentId, studentName } = req.body;
+app.post('/api/buzzer/press', requireParticipant, (req, res) => {
+  const studentId = req.user.studentId;
+  const studentName = req.user.fullName || req.body?.studentName || studentId;
   if (!studentId) return res.status(400).json({ error: 'Student ID required to buzz.' });
 
   const db = readDB();
@@ -11530,7 +11525,7 @@ function getOrInitServerMasterKey() {
 }
 
 const SERVER_MASTER_ENCRYPTION_KEY = getOrInitServerMasterKey();
-const AUTHORIZED_PROCTOR_PASSKEY = process.env.PROCTOR_PASSKEY || 'PROCTOR-PASSKEY-2026';
+const AUTHORIZED_PROCTOR_PASSKEY = String(process.env.PROCTOR_PASSKEY || '').trim();
 
 function addDocumentSecurityLog(db, type, details, docId = '', docName = '', sha256 = '') {
   if (!db.documentSecurityLogs) db.documentSecurityLogs = [];
@@ -11739,31 +11734,20 @@ app.post('/api/documents/:id/verify-integrity', requirePermission('manage_docume
   }
 });
 
-// POST /api/documents/:id/decrypt - Spec 4 & 5: Admin Lockout & Authorized Decryption Verification
-app.post('/api/documents/:id/decrypt', (req, res) => {
+// POST /api/documents/:id/decrypt - Auth & Permission Protected Decryption Verification
+app.post('/api/documents/:id/decrypt', requirePermission('manage_documents'), (req, res) => {
   try {
-    const { passkey, userRole } = req.body;
+    const { passkey } = req.body || {};
     const db = readDB();
     const doc = (db.encryptedDocuments || []).find(d => d.id === req.params.id);
     if (!doc) return res.status(404).json({ error: 'Document not found' });
 
-    // Spec 4: Administrator is strictly locked out under zero-knowledge policy
-    if (userRole === 'ADMIN' && passkey !== AUTHORIZED_PROCTOR_PASSKEY) {
-      addDocumentSecurityLog(
-        db,
-        'ADMIN_DECRYPTION_BLOCKED',
-        `Zero-Knowledge Policy: Administrator decryption/preview attempt blocked. Access Denied (403).`,
-        doc.id,
-        doc.fileName
-      );
-      writeDB(db);
-
-      return res.status(403).json({
-        error: '403 FORBIDDEN: Zero-Knowledge Protection Policy Active. Administrator role is strictly restricted from viewing, opening, downloading, or reading uploaded confidential documents. Only authorized permission holders with a valid proctor passkey can decrypt.'
+    if (!AUTHORIZED_PROCTOR_PASSKEY) {
+      return res.status(503).json({
+        error: 'Document decryption passkey (PROCTOR_PASSKEY) is not configured on this server.'
       });
     }
 
-    // Spec 5: Permission verification for authorized user
     if (passkey !== AUTHORIZED_PROCTOR_PASSKEY) {
       addDocumentSecurityLog(
         db,

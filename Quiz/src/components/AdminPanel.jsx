@@ -150,7 +150,6 @@ import AiGenerateModal from './admin/AiGenerateModal';
 import ParticipantsCredentialsManager from './admin/ParticipantsCredentialsManager';
 import QuizHistoryManager from './admin/QuizHistoryManager';
 import RetakePermissionsManager from './admin/RetakePermissionsManager';
-import SubAdminManager from './admin/SubAdminManager';
 import QuizzesManager from './admin/QuizzesManager';
 import RetakeRequestsPanel from './admin/RetakeRequestsPanel';
 import winterMountainBg from '../assets/winter-mountain-bg.jpg';
@@ -2834,13 +2833,13 @@ export default function AdminPanel({
             {isSidebarCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <img
               src="/images/comsats-logo.jpg"
               alt="COMSATS University Islamabad Logo"
-              className="w-9 h-9 rounded-full object-cover bg-white p-0.5 border border-slate-200 shadow-sm shrink-0"
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full object-cover bg-white p-0.5 border border-slate-200 shadow-sm shrink-0"
             />
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 whitespace-nowrap">
               <span className="font-heading font-black text-sm sm:text-base tracking-tight text-blue-600">BATTLE</span>
               <span className={`font-heading font-black text-sm sm:text-base tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>OF BRAINS</span>
               <span className="hidden sm:inline-block text-[9px] font-mono font-bold bg-blue-500/10 text-blue-600 border border-blue-500/30 px-1.5 py-0.5 rounded-md">
@@ -2851,7 +2850,7 @@ export default function AdminPanel({
         </div>
 
         {/* Center: Live Proctor Malpractice Alarm (High-contrast, 100% readable) */}
-        <div className="hidden lg:flex items-center gap-3">
+        <div className="hidden xl:flex items-center gap-3 min-w-0">
           {(() => {
             if (unackViolators.length === 0) return null;
             const idsList = unackViolators.map(v => v.studentId).slice(0, 3).join(', ');
@@ -2877,7 +2876,7 @@ export default function AdminPanel({
         </div>
 
         {/* Right Action Buttons - Clean, Spacious & Uncluttered */}
-        <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
 
           {/* Desktop cheating alerts: pop-ups even when this tab is hidden or the sound is off */}
           {notificationsSupported && desktopAlertPermission !== 'granted' && (
@@ -3100,7 +3099,7 @@ export default function AdminPanel({
           {/* View Live Public Site Button (Compact) */}
           <button
             onClick={onClose}
-            className={`inline-flex items-center gap-1.5 p-2 sm:px-2.5 sm:py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 p-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
               isDark 
                 ? 'text-slate-300 hover:text-white bg-slate-800/80 hover:bg-slate-800 border-slate-700/80' 
                 : 'text-slate-700 hover:text-slate-900 bg-slate-100 hover:bg-slate-200 border-slate-200'
@@ -3108,7 +3107,7 @@ export default function AdminPanel({
             title="Return to Public Website"
           >
             <ExternalLink className="w-3.5 h-3.5 text-blue-500" />
-            <span className="hidden md:inline">Website</span>
+            <span className="hidden xl:inline">Website</span>
           </button>
 
           {/* THEME TOGGLE (Sun / Moon) */}
@@ -3143,7 +3142,7 @@ export default function AdminPanel({
                 .join('')
                 .slice(0, 2) || 'AD').toUpperCase()}
             </div>
-            <div className="hidden md:block text-left max-w-[140px] truncate">
+            <div className="hidden xl:block text-left max-w-[140px] truncate">
               <div className={`font-bold leading-tight truncate ${isDark ? 'text-white' : 'text-slate-900'}`}>
                 {isSuperAdmin ? 'Super Admin' : (adminProfile?.fullName || 'Sub-Admin')}
               </div>
@@ -5541,7 +5540,7 @@ export default function AdminPanel({
           )}
 
           {activeTab === 'credentials' && (
-            <ParticipantsCredentialsManager isDark={isDark} />
+            <ParticipantsCredentialsManager isDark={isDark} maxParticipants={details?.maxParticipants ?? 50} />
           )}
 
           {activeTab === 'quizHistory' && (
@@ -6616,7 +6615,7 @@ export default function AdminPanel({
           HIGH-URGENCY REAL-TIME MALPRACTICE & CHEATING ALERT MODAL (REVIEW MODE)
           ========================================================================= */}
       {activeCheatingAlert && (
-        <div className="fixed inset-0 z-70 flex items-center justify-center p-4 bg-black/90 backdrop-blur-xl animate-fadeIn">
+        <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/90 backdrop-blur-xl animate-fadeIn">
           <div className="w-full max-w-lg rounded-3xl p-6 sm:p-8 bg-gradient-to-b from-[#200808] to-[#0c0303] border-3 border-rose-600 shadow-2xl shadow-rose-950 text-white relative overflow-hidden">
             
             {/* Pulsating background alarm glow */}
