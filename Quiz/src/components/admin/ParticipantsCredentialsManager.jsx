@@ -105,7 +105,8 @@ export default function ParticipantsCredentialsManager({ isDark = true, maxParti
         String(r.studentId || '').toLowerCase().includes(q) ||
         String(r.fullName || '').toLowerCase().includes(q) ||
         String(r.email || '').toLowerCase().includes(q) ||
-        String(r.phone || '').toLowerCase().includes(q)
+        String(r.phone || '').toLowerCase().includes(q) ||
+        String(r.resetKey || '').toLowerCase().includes(q)
       );
     });
   }, [rows, search, prefixFilter]);
@@ -133,7 +134,7 @@ export default function ParticipantsCredentialsManager({ isDark = true, maxParti
     ];
     filteredRows.forEach((r, idx) => {
       lines.push(
-        `${String(idx + 1).padStart(2, '0')}. Roll No: ${r.studentId || 'N/A'} | Name: ${r.fullName || 'N/A'} | Email: ${r.email || 'N/A'} | Mobile: ${r.phone || 'N/A'} | Password: ${r.password || '[Not Available]'}`
+        `${String(idx + 1).padStart(2, '0')}. Roll No: ${r.studentId || 'N/A'} | Name: ${r.fullName || 'N/A'} | Email: ${r.email || 'N/A'} | Mobile: ${r.phone || 'N/A'} | Password: ${r.password || '[Not Available]'} | Key: ${r.resetKey || '[Not Available]'}`
       );
     });
     const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
@@ -147,7 +148,7 @@ export default function ParticipantsCredentialsManager({ isDark = true, maxParti
 
   const exportCsv = () => {
     const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const header = ['#', 'Roll No / Student ID', 'Name / Username', 'Email', 'Mobile (Login ID)', 'Password', 'Department', 'Semester', 'Status'];
+    const header = ['#', 'Roll No / Student ID', 'Name / Username', 'Email', 'Mobile (Login ID)', 'Password', 'Student Key (7-Digit)', 'Department', 'Semester', 'Status'];
     const csvRows = [
       header.map(esc).join(','),
       ...filteredRows.map((r, idx) =>
@@ -158,9 +159,14 @@ export default function ParticipantsCredentialsManager({ isDark = true, maxParti
           r.email || '',
           r.phone || '',
           r.password || '',
+          r.resetKey || '',
           r.department || '',
           r.semester || '',
-          r.registrationStatus || '',
+          r.registrationStatus === 'Approved' || r.registrationStatus === 'Verified'
+            ? 'Approved'
+            : r.registrationStatus === 'Rejected'
+              ? 'Rejected'
+              : 'Not Approved',
         ]
           .map(esc)
           .join(',')
@@ -199,7 +205,7 @@ export default function ParticipantsCredentialsManager({ isDark = true, maxParti
                 </span>
               </div>
               <p className={`text-xs mt-1 ${muted}`}>
-                Sorted list of registered students with Roll No (e.g. SP24-BSE-01, SP24-BCS-01), Name, Email, Mobile Login ID, and Password.
+                Sorted list of registered students with Roll No (e.g. SP24-BSE-01, SP24-BCS-01), Name, Email, Mobile Login ID, Password, and 7-Digit Student Key.
               </p>
             </div>
           </div>
@@ -217,7 +223,7 @@ export default function ParticipantsCredentialsManager({ isDark = true, maxParti
               }`}
             >
               {showAllPasswords ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-              <span>{showAllPasswords ? 'Hide All Passwords' : 'Show All Passwords'}</span>
+              <span>{showAllPasswords ? 'Hide All Keys & Passwords' : 'Show All Keys & Passwords'}</span>
             </button>
 
             <button
@@ -262,7 +268,7 @@ export default function ParticipantsCredentialsManager({ isDark = true, maxParti
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by Roll No (SP24-BSE-01), Name, Email, Mobile..."
+              placeholder="Search by Roll No (SP24-BSE-01), Name, Email, Mobile, Key..."
               className={`w-full pl-9 pr-3 py-2 rounded-xl border text-xs outline-none focus:ring-2 focus:ring-blue-500 ${inputCls}`}
             />
           </div>
@@ -323,19 +329,20 @@ export default function ParticipantsCredentialsManager({ isDark = true, maxParti
                 <th className="py-3 px-4">Email</th>
                 <th className="py-3 px-4">Mobile (Login ID)</th>
                 <th className="py-3 px-4">Password</th>
+                <th className="py-3 px-4">Student Key</th>
                 <th className="py-3 px-4">Status</th>
               </tr>
             </thead>
             <tbody className={`divide-y text-xs ${isDark ? 'divide-slate-800/80' : 'divide-slate-200'}`}>
               {loading ? (
                 <tr>
-                  <td colSpan={7} className={`py-10 text-center ${muted}`}>
+                  <td colSpan={8} className={`py-10 text-center ${muted}`}>
                     Loading participants credentials...
                   </td>
                 </tr>
               ) : filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center">
+                  <td colSpan={8} className="py-12 text-center">
                     <div className="flex flex-col items-center gap-2">
                       <Users className={`w-8 h-8 ${muted}`} />
                       <p className={`text-sm font-semibold ${muted}`}>
@@ -348,6 +355,14 @@ export default function ParticipantsCredentialsManager({ isDark = true, maxParti
                 filteredRows.map((r, idx) => {
                   const isShown = showAllPasswords || Boolean(revealedIds[r.id]);
                   const passValue = r.password || '';
+                  const keyValue = r.resetKey || '';
+                  const normStatus = String(r.registrationStatus || '').toLowerCase();
+                  const statusLabel =
+                    normStatus === 'approved' || normStatus === 'verified'
+                      ? 'Approved'
+                      : normStatus === 'rejected'
+                        ? 'Rejected'
+                        : 'Not Approved';
                   return (
                     <tr
                       key={r.id || `${r.studentId}-${idx}`}
@@ -448,15 +463,48 @@ export default function ParticipantsCredentialsManager({ isDark = true, maxParti
                           </div>
                         )}
                       </td>
+                      <td className="py-3 px-4 font-mono whitespace-nowrap">
+                        {keyValue ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <span className={`px-2 py-0.5 rounded border ${
+                              isDark
+                                ? 'bg-amber-500/10 text-amber-300 border-amber-500/30'
+                                : 'bg-amber-50 text-amber-700 border-amber-200'
+                            }`}>
+                              {isShown ? keyValue : '•••••••'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => toggleRowPassword(r.id)}
+                              className={`p-1 rounded hover:bg-slate-700/40 cursor-pointer ${muted}`}
+                              title={isShown ? 'Hide student key' : 'Show student key'}
+                            >
+                              {isShown ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(`key-${r.id}`, keyValue)}
+                              className={`p-1 rounded hover:bg-slate-700/40 cursor-pointer ${muted}`}
+                              title="Copy student key"
+                            >
+                              {copiedId === `key-${r.id}` ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                            </button>
+                          </div>
+                        ) : (
+                          <span className={`text-[11px] italic ${muted}`}>Not recorded</span>
+                        )}
+                      </td>
                       <td className="py-3 px-4 whitespace-nowrap">
                         <span
                           className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${
-                            String(r.registrationStatus).toLowerCase() === 'approved' || String(r.registrationStatus).toLowerCase() === 'verified'
+                            statusLabel === 'Approved'
                               ? (isDark ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30' : 'bg-emerald-50 text-emerald-700 border-emerald-200')
-                              : (isDark ? 'bg-amber-500/15 text-amber-400 border-amber-500/30' : 'bg-amber-50 text-amber-700 border-amber-200')
+                              : statusLabel === 'Rejected'
+                                ? (isDark ? 'bg-rose-500/15 text-rose-400 border-rose-500/30' : 'bg-rose-50 text-rose-700 border-rose-200')
+                                : (isDark ? 'bg-amber-500/15 text-amber-400 border-amber-500/30' : 'bg-amber-50 text-amber-700 border-amber-200')
                           }`}
                         >
-                          {r.registrationStatus || 'Approved'}
+                          {statusLabel}
                         </span>
                       </td>
                     </tr>

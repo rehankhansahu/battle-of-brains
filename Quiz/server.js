@@ -813,7 +813,7 @@ const DEFAULT_DETAILS = {
   registrationOpen: true,
   registrationDeadline: null,
   maxParticipants: 50,
-  autoApproveRegistrations: true,
+  autoApproveRegistrations: false,
 };
 
 const DEFAULT_SUBJECTS = [
@@ -2884,7 +2884,7 @@ function checkRegistrationCapacityOrReject(db, res) {
 }
 
 function isAutoApproveEnabled(db) {
-  return db?.details?.autoApproveRegistrations !== false;
+  return db?.details?.manualAutoApproveOptIn === true;
 }
 
 function requireAdmin(req, res, next) {
@@ -3418,6 +3418,7 @@ function sanitizeParticipantForClient(p) {
   delete copy.resetKeyDigest;
   delete copy.encryptedPassword;
   delete copy.adminEncryptedPassword;
+  delete copy.adminEncryptedResetKey;
   delete copy.activeSessionId;
   delete copy.activeSessionAt;
   return copy;
@@ -3710,6 +3711,7 @@ async function registerIndividualHandler(req, res) {
     resetKeyDigest: targetResetKeyDigest,
     encryptedPassword: encryptRecoverablePassword(password, cleanResetKey),
     adminEncryptedPassword: encryptRecoverablePassword(password, JWT_SECRET),
+    adminEncryptedResetKey: encryptRecoverablePassword(cleanResetKey, JWT_SECRET),
     registrationStatus: autoApproved ? 'Approved' : 'Pending',
     status: autoApproved ? 'Verified' : 'Pending',
     role: 'Participant',
@@ -3850,6 +3852,7 @@ app.post('/api/auth/register-student', registerRateLimiter, async (req, res) => 
       resetKeyHash: await bcrypt.hash(cleanResetKey, 8),
       resetKeyDigest: computeResetKeyDigest(cleanResetKey),
       encryptedPassword: encryptRecoverablePassword(password, cleanResetKey),
+      adminEncryptedResetKey: encryptRecoverablePassword(cleanResetKey, JWT_SECRET),
     } : {}),
     registrationStatus: autoApproved ? 'Approved' : 'Pending',
     status: autoApproved ? 'Verified' : 'Pending',
@@ -4335,15 +4338,24 @@ app.post('/api/auth/login-with-key', keyLoginRateLimiter, async (req, res) => {
     const digestCandidates = arr.filter((p) => p && p.resetKeyDigest === targetDigest && p.resetKeyHash);
     for (const candidate of digestCandidates) {
       try {
-        if (await bcrypt.compare(cleanKey, candidate.resetKeyHash)) return candidate;
+        if (await bcrypt.compare(cleanKey, candidate.resetKeyHash)) {
+          if (!candidate.adminEncryptedResetKey) {
+            candidate.adminEncryptedResetKey = encryptRecoverablePassword(cleanKey, JWT_SECRET);
+            syncParticipantToSupabase(candidate).catch(() => {});
+          }
+          return candidate;
+        }
       } catch {}
     }
-    // 2. Fallback for legacy accounts created before resetKeyDigest existed (lazy-backfills digest)
+    // 2. Fallback for legacy accounts created before resetKeyDigest existed (lazy-backfills digest & encrypted key)
     for (const p of arr) {
       if (!p || p.resetKeyDigest || !p.resetKeyHash) continue;
       try {
         if (await bcrypt.compare(cleanKey, p.resetKeyHash)) {
           p.resetKeyDigest = targetDigest;
+          if (!p.adminEncryptedResetKey) {
+            p.adminEncryptedResetKey = encryptRecoverablePassword(cleanKey, JWT_SECRET);
+          }
           syncParticipantToSupabase(p).catch(() => {});
           return p;
         }
@@ -4564,7 +4576,9 @@ app.put('/api/competition', requirePermission('manage_settings', 'manage_quiz'),
         nextDetails.maxParticipants = Math.floor(parsedMax);
       }
       if (details.autoApproveRegistrations !== undefined) {
-        nextDetails.autoApproveRegistrations = Boolean(details.autoApproveRegistrations);
+        const autoEnabled = Boolean(details.autoApproveRegistrations);
+        nextDetails.autoApproveRegistrations = autoEnabled;
+        nextDetails.manualAutoApproveOptIn = autoEnabled;
       }
       if (details.registrationOpen !== undefined) {
         nextDetails.registrationOpen = Boolean(details.registrationOpen);
@@ -5157,6 +5171,9 @@ app.get('/api/admin/participants-credentials', authenticateJWT, async (req, res)
       const decrypted = p.adminEncryptedPassword
         ? decryptRecoverablePassword(p.adminEncryptedPassword, JWT_SECRET)
         : null;
+      const decryptedKey = p.adminEncryptedResetKey
+        ? decryptRecoverablePassword(p.adminEncryptedResetKey, JWT_SECRET)
+        : null;
       return {
         id: p.id,
         studentId: p.studentId || '',
@@ -5165,8 +5182,9 @@ app.get('/api/admin/participants-credentials', authenticateJWT, async (req, res)
         phone: p.phone || p.mobile || '',
         department: p.department || p.degreeProgram || '',
         semester: p.semester || '',
-        registrationStatus: p.registrationStatus || p.status || 'Approved',
+        registrationStatus: p.registrationStatus || p.status || 'Pending',
         password: decrypted || null,
+        resetKey: decryptedKey || null,
         registeredAt: p.registeredAt || p.createdAt || null,
       };
     })

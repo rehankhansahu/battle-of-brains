@@ -786,7 +786,7 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
             </div>
 
             {/* Stats Row with Quick Filter Clicks */}
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <button
                 type="button"
                 onClick={() => setStatusFilter('All')}
@@ -820,7 +820,7 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
                     : isDark ? 'bg-slate-900/60 border-slate-800 hover:bg-slate-800/80' : 'bg-white border-slate-200 hover:bg-slate-50'
                 }`}
               >
-                <span className="text-[10px] font-heading font-semibold text-amber-400 uppercase tracking-wider">Pending (Action)</span>
+                <span className="text-[10px] font-heading font-semibold text-amber-400 uppercase tracking-wider">Not Approved</span>
                 <div className="text-xl font-heading font-black text-amber-400 mt-0.5">{hasLoadedOnce ? stats.pending : '…'}</div>
               </button>
               <button
@@ -834,18 +834,6 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
               >
                 <span className="text-[10px] font-heading font-semibold text-rose-400 uppercase tracking-wider">Rejected</span>
                 <div className="text-xl font-heading font-black text-rose-400 mt-0.5">{hasLoadedOnce ? stats.rejected : '…'}</div>
-              </button>
-              <button
-                type="button"
-                onClick={() => setStatusFilter('Correction_Requested')}
-                className={`p-3.5 rounded-xl border text-left transition-all cursor-pointer ${
-                  statusFilter === 'Correction_Requested'
-                    ? 'ring-2 ring-purple-500 bg-purple-500/10 border-purple-500/40'
-                    : isDark ? 'bg-slate-900/60 border-slate-800 hover:bg-slate-800/80' : 'bg-white border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                <span className="text-[10px] font-heading font-semibold text-purple-400 uppercase tracking-wider">Corrections</span>
-                <div className="text-xl font-heading font-black text-purple-400 mt-0.5">{hasLoadedOnce ? stats.corrections : '…'}</div>
               </button>
             </div>
           </div>
@@ -877,8 +865,7 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
               >
                 <option value="All">All Statuses</option>
                 <option value="Approved">Approved</option>
-                <option value="Pending">Pending</option>
-                <option value="Correction_Requested">Correction Requested</option>
+                <option value="Pending">Not Approved</option>
                 <option value="Rejected">Rejected</option>
               </select>
 
@@ -1072,9 +1059,9 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
                                     : (isDark ? 'bg-rose-500/15 text-rose-400 border-rose-500/30' : 'bg-rose-50 text-rose-700 border-rose-200')
                             }`}>
                               {status === 'Approved' && <CheckCircle2 className="w-3 h-3" />}
-                              {status === 'Pending' && <Clock className="w-3 h-3" />}
+                              {status !== 'Approved' && status !== 'Rejected' && <Clock className="w-3 h-3" />}
                               {status === 'Rejected' && <XCircle className="w-3 h-3" />}
-                              <span>{status}</span>
+                              <span>{status === 'Approved' ? 'Approved' : status === 'Rejected' ? 'Rejected' : 'Not Approved'}</span>
                             </span>
                             {student.adminNotes && (
                               <div className={`text-[10px] italic mt-0.5 truncate max-w-[120px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
@@ -1107,22 +1094,6 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
                               <Pencil className="w-3.5 h-3.5" />
                             </button>)}
 
-                            {canApprove && status !== 'Approved' && (
-                              <button
-                                onClick={() => handleStatusChange(student.id, 'Approved')}
-                                className={`px-3 py-1 rounded-lg text-xs font-heading font-black transition-all cursor-pointer ${
-                                  status === 'Pending'
-                                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-md shadow-emerald-600/30 ring-2 ring-emerald-400/50 hover:scale-105'
-                                    : isDark
-                                      ? 'bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/30'
-                                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-300'
-                                }`}
-                                title="Approve Student for Tournament Rounds"
-                              >
-                                ✓ Approve
-                              </button>
-                            )}
-
                             {canApprove && status !== 'Rejected' && (
                               <button
                                 onClick={() => setActionPrompt({ id: student.id, studentName: student.fullName, action: 'Rejected', note: '' })}
@@ -1136,16 +1107,17 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
                               </button>
                             )}
 
-                            {canApprove && status !== 'Correction_Requested' && (
+                            {canApprove && status !== 'Approved' && (
                               <button
-                                onClick={() => setActionPrompt({ id: student.id, studentName: student.fullName, action: 'Correction_Requested', note: '' })}
-                                className={`px-2 py-1 rounded-lg text-[10px] font-heading font-semibold border transition-colors cursor-pointer ${
+                                onClick={() => handleStatusChange(student.id, 'Approved')}
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-heading font-bold border transition-all cursor-pointer ${
                                   isDark
-                                    ? 'bg-purple-600/20 hover:bg-purple-600/30 text-purple-300 border-purple-500/30'
-                                    : 'bg-purple-50 hover:bg-purple-100 text-purple-700 border-purple-300'
+                                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-500/40 shadow-sm shadow-emerald-600/25'
+                                    : 'bg-emerald-600 hover:bg-emerald-500 text-white border-emerald-600 shadow-sm'
                                 }`}
+                                title="Approve Student for Tournament Rounds"
                               >
-                                Correction
+                                ✓ Approved
                               </button>
                             )}
                           </td>
@@ -1718,7 +1690,7 @@ COMSATS University Islamabad`
                 <strong className={
                   (viewStudent.registrationStatus || viewStudent.status || 'Pending') === 'Approved' ? 'text-emerald-400' :
                   (viewStudent.registrationStatus || viewStudent.status) === 'Rejected' ? 'text-rose-400' : 'text-amber-400'
-                }>{viewStudent.registrationStatus || viewStudent.status || 'Pending'}</strong>
+                }>{(viewStudent.registrationStatus || viewStudent.status || 'Pending') === 'Approved' ? 'Approved' : (viewStudent.registrationStatus || viewStudent.status) === 'Rejected' ? 'Rejected' : 'Not Approved'}</strong>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-400">Enrolled Timestamp:</span>

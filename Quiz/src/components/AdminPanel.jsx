@@ -3889,7 +3889,7 @@ export default function AdminPanel({
                       </div>
                       <input
                         type="checkbox"
-                        checked={details?.autoApproveRegistrations !== false}
+                        checked={details?.autoApproveRegistrations === true}
                         onChange={(e) => setDetails({ ...details, autoApproveRegistrations: e.target.checked })}
                         className="w-4 h-4 accent-emerald-600 cursor-pointer"
                       />
