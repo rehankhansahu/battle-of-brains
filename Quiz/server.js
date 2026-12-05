@@ -4947,6 +4947,8 @@ app.post('/api/registrations/bulk-status', requirePermission('approve_registrati
 
   const nowIso = new Date().toISOString();
   const updatedRecords = [];
+  const removedIds = [];
+  const remaining = [];
   const seenPrimary = new Set();
   for (let i = 0; i < participants.length; i++) {
     const p = participants[i];
@@ -4954,25 +4956,32 @@ app.post('/api/registrations/bulk-status', requirePermission('approve_registrati
     const pId = String(p.id || '').trim().toLowerCase();
     const pSid = String(p.studentId || '').trim().toLowerCase();
     const pEmail = String(p.email || '').trim().toLowerCase();
-    if (
+    const isTarget =
       (pId && matchedIds.has(pId)) ||
       (pSid && matchedStudentIds.has(pSid)) ||
-      (pEmail && matchedEmails.has(pEmail))
-    ) {
-      if (!isParticipantInScope(p, scopedDepts)) continue;
-      participants[i].registrationStatus = status;
-      participants[i].status = status === 'Approved' ? 'Verified' : status;
-      if (notes !== undefined) participants[i].adminNotes = notes;
-      participants[i].updatedAt = nowIso;
+      (pEmail && matchedEmails.has(pEmail));
+    if (isTarget && isParticipantInScope(p, scopedDepts)) {
+      if (status === 'Rejected') {
+        recordRejectedNotice(db, p, notes || '');
+        if (p.id) removedIds.push(p.id);
+      } else {
+        participants[i].registrationStatus = status;
+        participants[i].status = status === 'Approved' ? 'Verified' : status;
+        if (notes !== undefined) participants[i].adminNotes = notes;
+        participants[i].updatedAt = nowIso;
+        remaining.push(participants[i]);
+      }
       const dedupKey = pSid || pEmail || pId;
       if (dedupKey && !seenPrimary.has(dedupKey)) {
         seenPrimary.add(dedupKey);
-        updatedRecords.push(participants[i]);
+        updatedRecords.push(status === 'Rejected' ? { ...p } : participants[i]);
       }
+    } else {
+      remaining.push(p);
     }
   }
 
-  db.participants = participants;
+  db.participants = status === 'Rejected' ? remaining : participants;
 
   if (Array.isArray(db.adminRegistrationNotifications)) {
     db.adminRegistrationNotifications.forEach((n) => {
@@ -4992,8 +5001,11 @@ app.post('/api/registrations/bulk-status', requirePermission('approve_registrati
     });
   }
 
+  if (status === 'Rejected' && removedIds.length > 0 && getSupabaseServerClient()) {
+    await deleteParticipantsFromSupabase(removedIds).catch(() => {});
+  }
   await persistDB(db);
-  if (getSupabaseServerClient()) {
+  if (status !== 'Rejected' && getSupabaseServerClient()) {
     for (let i = 0; i < updatedRecords.length; i += 10) {
       await Promise.all(updatedRecords.slice(i, i + 10).map((rec) => syncParticipantToSupabase(rec)));
     }

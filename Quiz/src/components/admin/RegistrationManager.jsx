@@ -150,6 +150,7 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
   const [selectedForBulkDelete, setSelectedForBulkDelete] = useState([]);
   const [bulkDeleting, setBulkDeleting] = useState(false);
   const [bulkApproving, setBulkApproving] = useState(false);
+  const [bulkRejecting, setBulkRejecting] = useState(false);
   const [maxLimitInput, setMaxLimitInput] = useState(50);
   const [regOpenFlag, setRegOpenFlag] = useState(true);
   const [savingLimit, setSavingLimit] = useState(false);
@@ -584,6 +585,64 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
     }
   };
 
+  const handleRejectAllPending = async () => {
+    const source = allRegistrations.length > 0 ? allRegistrations : registrations;
+    const pendingList = source.filter((s) => {
+      const isApp = s.registrationStatus === 'Approved' || s.status === 'Verified' || s.status === 'Approved';
+      const isRej = s.registrationStatus === 'Rejected' || s.status === 'Rejected';
+      return !isApp && !isRej;
+    });
+    if (pendingList.length === 0) return;
+    if (!window.confirm(`Reject all ${pendingList.length} not-approved student(s)? They will be removed and notified to register again.`)) return;
+
+    setBulkRejecting(true);
+    try {
+      const res = await apiBulkUpdateRegistrationStatus(pendingList, 'Rejected');
+      if (res.success) {
+        const rejSet = new Set(pendingList.map(getBulkStudentKey));
+        setStatusMessage({ text: res.message || `${res.updatedCount} student(s) rejected and removed.`, isError: false });
+        setSelectedForBulkDelete([]);
+        setRegistrations((prev) => prev.filter((r) => !rejSet.has(getBulkStudentKey(r))));
+        setAllRegistrations((prev) => prev.filter((r) => !rejSet.has(getBulkStudentKey(r))));
+        fetchRegistrations();
+      } else {
+        setStatusMessage({ text: res.error || 'Bulk reject failed.', isError: true });
+      }
+    } catch (err) {
+      setStatusMessage({ text: err.message || 'Bulk reject failed.', isError: true });
+    } finally {
+      setBulkRejecting(false);
+    }
+  };
+
+  const handleDeleteAllApproved = async () => {
+    const source = allRegistrations.length > 0 ? allRegistrations : registrations;
+    const approvedList = source.filter(
+      (s) => s.registrationStatus === 'Approved' || s.status === 'Verified' || s.status === 'Approved'
+    );
+    if (approvedList.length === 0) return;
+    if (!window.confirm(`Delete all ${approvedList.length} approved student(s)? Past Quiz History records will stay preserved.`)) return;
+
+    setBulkDeleting(true);
+    try {
+      const res = await apiBulkDeleteParticipants(approvedList);
+      if (res.success) {
+        const delSet = new Set(approvedList.map(getBulkStudentKey));
+        setStatusMessage({ text: res.message || `${approvedList.length} approved student(s) deleted.`, isError: false });
+        setSelectedForBulkDelete([]);
+        setRegistrations((prev) => prev.filter((r) => !delSet.has(getBulkStudentKey(r))));
+        setAllRegistrations((prev) => prev.filter((r) => !delSet.has(getBulkStudentKey(r))));
+        fetchRegistrations();
+      } else {
+        setStatusMessage({ text: res.error || 'Failed to delete approved students.', isError: true });
+      }
+    } catch (err) {
+      setStatusMessage({ text: err.message || 'Failed to delete approved students.', isError: true });
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
   const handleBulkDeleteSelected = async () => {
     const selectedSet = new Set(selectedForBulkDelete);
     const targets = (allRegistrations.length > 0 ? allRegistrations : registrations).filter(
@@ -746,7 +805,7 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
                   Individual Registration Management
                 </h3>
                 <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-600'} mt-0.5`}>
-                  Review, approve, reject, or request corrections for student individual competition enrollments.
+                  Review, approve, reject, or manage student individual competition enrollments.
                 </p>
                 {loadWarning && (
                   <p className="mt-1.5 text-xs font-semibold text-amber-600">{loadWarning}</p>
@@ -758,12 +817,36 @@ export default function RegistrationManager({ isDark, highlightSearch = '' }) {
                   <button
                     type="button"
                     onClick={handleApproveAllPending}
-                    disabled={bulkApproving || bulkDeleting}
+                    disabled={bulkApproving || bulkRejecting || bulkDeleting}
                     className="px-3.5 py-2 rounded-xl bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-500 border border-emerald-500/30 text-xs font-heading font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
-                    title="Approve all pending students"
+                    title="Approve all not-approved students"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5" />
-                    <span>{bulkApproving ? 'Approving...' : `Approve All Pending (${stats.pending})`}</span>
+                    <span>{bulkApproving ? 'Approving...' : `Approve All (${stats.pending})`}</span>
+                  </button>
+                )}
+                {canApprove && stats.pending > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleRejectAllPending}
+                    disabled={bulkApproving || bulkRejecting || bulkDeleting}
+                    className="px-3.5 py-2 rounded-xl bg-rose-600/15 hover:bg-rose-600/25 text-rose-500 border border-rose-500/30 text-xs font-heading font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                    title="Reject all not-approved students"
+                  >
+                    <XCircle className="w-3.5 h-3.5" />
+                    <span>{bulkRejecting ? 'Rejecting...' : `Reject All (${stats.pending})`}</span>
+                  </button>
+                )}
+                {canManageStudents && stats.approved > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleDeleteAllApproved}
+                    disabled={bulkApproving || bulkRejecting || bulkDeleting}
+                    className="px-3.5 py-2 rounded-xl bg-red-600/15 hover:bg-red-600/25 text-red-500 border border-red-500/30 text-xs font-heading font-bold flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+                    title="Delete all approved students (keeps Quiz History)"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{bulkDeleting ? 'Deleting...' : `Delete All Approved (${stats.approved})`}</span>
                   </button>
                 )}
                 <button
