@@ -290,8 +290,8 @@ export default function Footer({ onOpenAdmin, onOpenStudentPortal, subjects = []
         </div>
 
         {/* Bottom Bar */}
-        <div className="pt-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-600 font-medium">
-          <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="pt-8 relative flex flex-col sm:flex-row items-center justify-center gap-4 text-xs text-slate-600 font-medium text-center">
+          <div className="flex items-center justify-center gap-1.5 flex-wrap text-center sm:px-12">
             <span>© 2026 Battle of Brains – Individual Computing Quiz Championship. {COMPETITION_DETAILS.university}. All Rights Reserved.</span>
             {onOpenAdmin && (
               <button
@@ -305,7 +305,7 @@ export default function Footer({ onOpenAdmin, onOpenStudentPortal, subjects = []
             )}
           </div>
 
-          <div className="flex items-center gap-4">
+          <div className="sm:absolute sm:right-0 flex items-center gap-4">
             <button
               onClick={scrollToTop}
               className="w-9 h-9 rounded-xl bg-white border-2 border-sky-300 hover:border-blue-500 text-slate-700 hover:text-blue-600 flex items-center justify-center transition-all cursor-pointer shadow-sm hover:shadow"
