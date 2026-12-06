@@ -51,8 +51,6 @@ export default function Hero({
       : rawBadge;
   const tagline = details?.tagline || COMPETITION_DETAILS.tagline;
   const organizer = details?.organizer || COMPETITION_DETAILS.organizer;
-  const venue = details?.venue || COMPETITION_DETAILS.venue;
-  const reportingTime = details?.reportingTime || COMPETITION_DETAILS.reportingTime;
 
   const titleWords = title.trim().split(/\s+/);
   const firstTwoWords =
@@ -291,32 +289,13 @@ export default function Hero({
                 )}
               </div>
 
-              {/* Venue, Reporting Time & Student Portal CTA */}
-              <div
-                className={`px-5 py-4 space-y-3 ${
-                  isLight ? 'bg-slate-50' : 'bg-[#0b1528]'
-                }`}
-              >
-                <div className="space-y-1.5 text-xs">
-                  <div
-                    className={`flex items-center gap-2 ${
-                      isLight ? 'text-slate-700' : 'text-slate-200'
-                    }`}
-                  >
-                    <MapPin className="w-3.5 h-3.5 text-[#2563eb] shrink-0" />
-                    <span className="truncate font-medium">{venue}</span>
-                  </div>
-                  <div
-                    className={`flex items-center gap-2 ${
-                      isLight ? 'text-slate-700' : 'text-slate-200'
-                    }`}
-                  >
-                    <Clock className="w-3.5 h-3.5 text-[#f59e0b] shrink-0" />
-                    <span className="font-medium">Reporting: {reportingTime}</span>
-                  </div>
-                </div>
-
-                {handleLoginClick && (
+              {/* Student Portal CTA */}
+              {handleLoginClick && (
+                <div
+                  className={`px-5 py-4 ${
+                    isLight ? 'bg-slate-50' : 'bg-[#0b1528]'
+                  }`}
+                >
                   <button
                     type="button"
                     onClick={handleLoginClick}
@@ -329,8 +308,8 @@ export default function Hero({
                     <span>Open Student Portal</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           </div>
         </div>
