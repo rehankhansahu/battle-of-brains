@@ -138,13 +138,10 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
   }, [isIndivSubmitting]);
   const [successIndividual, setSuccessIndividual] = useState(null);
 
-  // Login with 7-digit Access Key (replaces Forgot Password tab + bottom quick key login)
+  // Login with 7-digit Access Key
   const [keyLoginInput, setKeyLoginInput] = useState('');
   const [keyLoginLoading, setKeyLoginLoading] = useState(false);
   const [keyLoginError, setKeyLoginError] = useState('');
-  const [quickKeyInput, setQuickKeyInput] = useState('');
-  const [quickKeyLoading, setQuickKeyLoading] = useState(false);
-  const [quickKeyError, setQuickKeyError] = useState('');
   // -------------------------------------------------------------
   // 2. TEAM CREATION FORM STATE (LEADER)
   // -------------------------------------------------------------
@@ -410,11 +407,6 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
   const handleKeyLoginSubmit = (e) => {
     e.preventDefault();
     return runKeyLogin(keyLoginInput, setKeyLoginError, setKeyLoginLoading, setKeyLoginInput);
-  };
-
-  const handleQuickKeyLoginSubmit = (e) => {
-    e.preventDefault();
-    return runKeyLogin(quickKeyInput, setQuickKeyError, setQuickKeyLoading, setQuickKeyInput);
   };
 
   // -------------------------------------------------------------
@@ -2170,58 +2162,6 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
               </div>
             )}
 
-          </div>
-        )}
-
-        {/* ============================================================== */}
-        {/* BOTTOM QUICK KEY LOGIN CARD (SIGN BACK IN AFTER LOGOUT/CLOSE)  */}
-        {/* ============================================================== */}
-        {mainMode === 'individual' && (
-          <div className="mt-8 registration-card bg-white dark:bg-[#0b1020] border-2 border-amber-500/35 rounded-3xl p-5 sm:p-7 shadow-xl backdrop-blur-xl text-slate-900 dark:text-white">
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-              <div className="flex items-start sm:items-center gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-amber-500/15 text-amber-500 dark:text-amber-400 border border-amber-500/30 flex items-center justify-center shrink-0">
-                  <KeyRound className="w-5 h-5" />
-                </div>
-                <div>
-                  <h4 className="text-sm sm:text-base font-heading font-black text-slate-900 dark:text-white">
-                    Already Registered? Quick Login with 7-Digit Key
-                  </h4>
-                  <p className="text-xs text-slate-600 dark:text-slate-400">
-                    Signed out or closed your browser? Enter your 7-digit access key to open your Student Portal directly.
-                  </p>
-                </div>
-              </div>
-
-              <form onSubmit={handleQuickKeyLoginSubmit} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 shrink-0">
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={7}
-                  placeholder="7-digit key"
-                  value={quickKeyInput}
-                  onChange={(e) => {
-                    setQuickKeyError('');
-                    setQuickKeyInput(e.target.value.replace(/\D/g, '').slice(0, 7));
-                  }}
-                  className="w-full sm:w-44 px-4 py-2.5 rounded-xl bg-white dark:bg-black/60 border border-slate-300 dark:border-white/20 text-slate-900 dark:text-white text-sm font-mono tracking-widest font-bold text-center focus:border-amber-500 focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={quickKeyLoading}
-                  className="px-5 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-heading font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 shadow-lg transition-all cursor-pointer disabled:opacity-50"
-                >
-                  <KeyRound className="w-4 h-4" />
-                  <span>{quickKeyLoading ? 'Signing In...' : 'Login with Key'}</span>
-                </button>
-              </form>
-            </div>
-            {quickKeyError && (
-              <div className="mt-3 p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0" />
-                <span className="font-medium">{quickKeyError}</span>
-              </div>
-            )}
           </div>
         )}
 
