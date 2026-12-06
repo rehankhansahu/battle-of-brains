@@ -755,8 +755,8 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
           {/* Live Capacity Indicator */}
           <div className="mt-5 flex justify-center">
             {regCapacity.isFull || !regCapacity.registrationOpen ? (
-              <div className="inline-flex items-center gap-2.5 px-5 py-2.5 rounded-2xl bg-rose-500/20 border-2 border-rose-500/50 text-rose-200 text-xs sm:text-sm font-heading font-black shadow-lg">
-                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+              <div className="inline-flex items-center gap-2.5 px-5 py-2.5 rounded-2xl bg-rose-50 dark:bg-rose-500/20 border-2 border-rose-300 dark:border-rose-500/50 text-rose-800 dark:text-rose-200 text-xs sm:text-sm font-heading font-black shadow-sm dark:shadow-lg">
+                <AlertCircle className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0" />
                 <span>
                   {!regCapacity.registrationOpen
                     ? 'Registrations Closed by Administrator'
@@ -764,8 +764,8 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
                 </span>
               </div>
             ) : (
-              <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs font-mono font-bold">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-full bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-300 dark:border-emerald-500/35 text-emerald-800 dark:text-emerald-300 text-xs font-mono font-bold shadow-xs">
+                <span className="w-2 h-2 rounded-full bg-emerald-600 dark:bg-emerald-400 animate-pulse" />
                 <span>
                   {regCapacity.isUnlimited
                     ? `Registered Students: ${regCapacity.registeredCount} (Unlimited)`
@@ -777,11 +777,11 @@ export default function Registration({ onParticipantRegistered, onOpenStudentPor
         </div>
 
         {isReadOnly && (
-          <div className="mb-8 p-6 rounded-3xl bg-amber-950/70 border-2 border-amber-500/50 text-center space-y-2 shadow-2xl">
-            <h3 className="text-lg sm:text-xl font-heading font-black text-amber-200">
+          <div className="mb-8 p-6 rounded-3xl bg-amber-50 dark:bg-amber-950/70 border-2 border-amber-300 dark:border-amber-500/50 text-center space-y-2 shadow-lg dark:shadow-2xl">
+            <h3 className="text-lg sm:text-xl font-heading font-black text-amber-900 dark:text-amber-200">
               {isManualReadOnly && !liveQuizTitle ? 'Student Read-Only Mode Active' : 'Live Quiz in Progress — Read-Only Mode'}
             </h3>
-            <p className="text-xs sm:text-sm text-amber-200/90 max-w-xl mx-auto">
+            <p className="text-xs sm:text-sm text-amber-800 dark:text-amber-200/90 max-w-xl mx-auto">
               {isManualReadOnly && !liveQuizTitle
                 ? 'The administrator has enabled Read-Only Mode. New student registrations are paused. Already registered students can log in to Student Portal.'
                 : `${liveQuizTitle ? `"${liveQuizTitle}" is currently live.` : 'A quiz is currently live.'} New registrations are paused until the quiz ends. Already registered students can log in to Student Portal to take the quiz.`}
