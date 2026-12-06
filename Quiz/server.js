@@ -804,7 +804,7 @@ if (process.env.VERCEL && !fs.existsSync(DB_PATH) && fs.existsSync(DEFAULT_DB_FI
 
 const DEFAULT_DETAILS = {
   title: "BATTLE OF BRAINS",
-  campusBadge: "NOVEMBER 20, 2026 • COMSATS UNIVERSITY ISLAMABAD",
+  campusBadge: "COMSATS UNIVERSITY ISLAMABAD, VEHARI CAMPUS",
   tagline: "Challenge Your Knowledge, Test Your Intelligence, and Compete to Become the Ultimate Champion!",
   organizer: "Department of Computer Science & Information Technology",
   university: "COMSATS University Islamabad",
@@ -4597,10 +4597,16 @@ app.get('/api/competition', (req, res) => {
   const cap = getRegistrationCapacity(db);
   const liveQuizzes = (db.quizzes || []).filter((q) => getQuizState(q) === 'LIVE');
   const studentReadOnlyMode = Boolean(db?.details?.studentReadOnlyMode);
+  const rawBadge = db?.details?.campusBadge;
+  const resolvedCampusBadge =
+    !rawBadge || String(rawBadge).trim() === 'NOVEMBER 20, 2026 • COMSATS UNIVERSITY ISLAMABAD'
+      ? DEFAULT_DETAILS.campusBadge
+      : rawBadge;
   res.json({
     details: {
       ...DEFAULT_DETAILS,
       ...(db.details || {}),
+      campusBadge: resolvedCampusBadge,
       maxParticipants: cap.maxParticipants,
       registrationOpen: cap.registrationOpen,
       autoApproveRegistrations: isAutoApproveEnabled(db),

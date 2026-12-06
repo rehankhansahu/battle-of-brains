@@ -5,7 +5,7 @@ export const COMPETITION_DETAILS = {
   edition: "COMSATS University Islamabad Annual Championship",
   organizer: "Department of Computer Science & Information Technology",
   university: "COMSATS University Islamabad",
-  campusBadge: "NOVEMBER 20, 2026 • COMSATS UNIVERSITY ISLAMABAD",
+  campusBadge: "COMSATS UNIVERSITY ISLAMABAD, VEHARI CAMPUS",
   defaultEventDate: "2026-11-20T09:00:00",
   venue: "Main University Auditorium & CS Computing Complex",
   eligibility: "Open to All Enrolled Students (Individual Participation)",

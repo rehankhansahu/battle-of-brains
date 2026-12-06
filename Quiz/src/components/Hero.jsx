@@ -44,7 +44,11 @@ export default function Hero({
   ];
   const handleLoginClick = onOpenLogin || onOpenStudentPortal;
   const title = details?.title || COMPETITION_DETAILS.title;
-  const campusBadge = details?.campusBadge || COMPETITION_DETAILS.campusBadge;
+  const rawBadge = details?.campusBadge || COMPETITION_DETAILS.campusBadge;
+  const campusBadge =
+    String(rawBadge).trim() === 'NOVEMBER 20, 2026 • COMSATS UNIVERSITY ISLAMABAD'
+      ? 'COMSATS UNIVERSITY ISLAMABAD, VEHARI CAMPUS'
+      : rawBadge;
   const tagline = details?.tagline || COMPETITION_DETAILS.tagline;
   const organizer = details?.organizer || COMPETITION_DETAILS.organizer;
   const venue = details?.venue || COMPETITION_DETAILS.venue;
@@ -93,10 +97,10 @@ export default function Hero({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
           {/* Left Column: Authoritative Championship Editorial Layout */}
           <div className="lg:col-span-7 hero-dark-surface space-y-6 text-left">
-            {/* Institutional Date & Campus Bar */}
+            {/* Institutional Campus Bar */}
             <div className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-lg bg-[#112240] border border-[#243b66] shadow-sm">
               <span className="w-2 h-2 rounded-sm bg-[#f59e0b] shrink-0" />
-              <Calendar className="w-3.5 h-3.5 text-[#f59e0b] shrink-0" />
+              <MapPin className="w-3.5 h-3.5 text-[#f59e0b] shrink-0" />
               <span className="text-[11px] sm:text-xs font-mono font-bold tracking-wider text-white uppercase">
                 {campusBadge}
               </span>
