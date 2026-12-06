@@ -14,6 +14,8 @@ import {
   ArrowUpRight,
   BookOpen,
   CheckCircle2,
+  ShieldCheck,
+  Globe,
   X
 } from 'lucide-react';
 import { COMPETITION_SUBJECTS } from '../data/competitionData';
@@ -90,6 +92,20 @@ const SUBJECT_META = {
     theme: 'bg-cyan-500/15 border-cyan-500/35 text-cyan-400 group-hover:bg-cyan-500/25 group-hover:border-cyan-400 shadow-cyan-950/40',
     badge: 'bg-cyan-500/10 text-cyan-400 border-cyan-500/30',
   },
+  web: {
+    icon: Globe,
+    symbol: 'WEB',
+    name: 'Web Development',
+    theme: 'bg-sky-500/15 border-sky-500/35 text-sky-500 dark:text-sky-400 group-hover:bg-sky-500/25 group-hover:border-sky-400 shadow-sky-950/40',
+    badge: 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/30',
+  },
+  security: {
+    icon: ShieldCheck,
+    symbol: 'WS',
+    name: 'Website Security',
+    theme: 'bg-teal-500/15 border-teal-500/35 text-teal-500 dark:text-teal-400 group-hover:bg-teal-500/25 group-hover:border-teal-400 shadow-teal-950/40',
+    badge: 'bg-teal-500/10 text-teal-600 dark:text-teal-400 border-teal-500/30',
+  },
 };
 
 const getSubjectMeta = (subject) => {
@@ -106,6 +122,8 @@ const getSubjectMeta = (subject) => {
   if (SUBJECT_META[key]) return SUBJECT_META[key];
 
   const name = (subject.name || '').toLowerCase();
+  if (name.includes('security') || name.includes('cyber') || key.includes('security') || key.startsWith('ws')) return SUBJECT_META.security;
+  if (name.includes('web') || key.includes('web')) return SUBJECT_META.web;
   if (name.includes('data structure') || name.includes('algorithm')) return SUBJECT_META.dsa;
   if (name.includes('object') || name.includes('oop')) return SUBJECT_META.oop;
   if (name.includes('database') || name.includes('dbms') || name.includes('sql')) return SUBJECT_META.db;
@@ -159,14 +177,14 @@ export default function Subjects({ subjects: propSubjects }) {
             const meta = getSubjectMeta(subject);
             const IconComponent = meta.icon;
             const isLast = index === subjectsList.length - 1;
+            const centerMd = isLast && subjectsList.length % 2 === 1 ? 'md:col-span-2 lg:col-span-1' : '';
+            const centerLg = isLast && subjectsList.length % 3 === 1 ? 'lg:col-start-2' : '';
 
             return (
               <div
                 key={subject.id}
                 onClick={() => setSelectedSubject(subject)}
-                className={`p-6 sm:p-7 rounded-2xl bg-white dark:bg-[#0b1020]/90 border border-slate-200 dark:border-white/10 hover:border-blue-500/50 hover:-translate-y-1 transition-all duration-300 relative group cursor-pointer flex flex-col justify-between shadow-sm ${
-                  isLast ? 'md:col-span-2 lg:col-span-1 lg:col-start-2' : ''
-                }`}
+                className={`p-6 sm:p-7 rounded-2xl bg-white dark:bg-[#0b1020]/90 border border-slate-200 dark:border-white/10 hover:border-blue-500/50 hover:-translate-y-1 transition-all duration-300 relative group cursor-pointer flex flex-col justify-between shadow-sm ${centerMd} ${centerLg}`}
               >
                 <div>
                   {/* Subject Card Header with Domain Logo */}
