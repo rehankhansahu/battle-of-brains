@@ -59,6 +59,7 @@ import {
   apiLoginWithKey,
   apiGetStudentQuizStatus, 
   apiGetStudentQuizzes,
+  apiGetStudentQuizReview,
   apiGetCompetition,
   apiStartQuizAttempt, 
   apiSubmitQuizAnswer, 
@@ -251,6 +252,7 @@ export default function StudentPortal({
   const [skippedAnswersCount, setSkippedAnswersCount] = useState(0);
   const [selectedAttemptForView, setSelectedAttemptForView] = useState(null);
   const [showTranscriptModal, setShowTranscriptModal] = useState(false);
+  const [mistakeReview, setMistakeReview] = useState(null);
   const [retakePermissionInfo, setRetakePermissionInfo] = useState({ hasPermission: false, permission: null });
   const [isFinalizingQuiz, setIsFinalizingQuiz] = useState(false);
   const [showFinishConfirmModal, setShowFinishConfirmModal] = useState(false);
@@ -2271,6 +2273,9 @@ export default function StudentPortal({
         incorrectCount: meta.incorrectCount,
         skippedCount: meta.skippedCount,
         totalQuestions: totalQ,
+        maxStreak: typeof res?.maxStreak === 'number' ? res.maxStreak : 0,
+        avgAnswerSeconds: typeof res?.avgAnswerSeconds === 'number' ? res.avgAnswerSeconds : null,
+        durationSeconds: typeof res?.durationSeconds === 'number' ? res.durationSeconds : null,
         disqualified,
         ...meta.terminationFields,
         completedAt: nowIso,
@@ -2347,6 +2352,9 @@ export default function StudentPortal({
         incorrectCount: meta.incorrectCount,
         skippedCount: meta.skippedCount,
         totalQuestions: totalQ,
+        maxStreak: typeof res?.maxStreak === 'number' ? res.maxStreak : 0,
+        avgAnswerSeconds: typeof res?.avgAnswerSeconds === 'number' ? res.avgAnswerSeconds : null,
+        durationSeconds: typeof res?.durationSeconds === 'number' ? res.durationSeconds : null,
         disqualified,
         ...meta.terminationFields,
         completedAt: nowIso,
@@ -2395,6 +2403,9 @@ export default function StudentPortal({
           correctCount: typeof d.correctCount === 'number' ? d.correctCount : sum.correctCount,
           incorrectCount: typeof d.incorrectCount === 'number' ? d.incorrectCount : sum.incorrectCount,
           skippedCount: typeof d.skippedCount === 'number' ? d.skippedCount : sum.skippedCount,
+          maxStreak: typeof d.maxStreak === 'number' ? d.maxStreak : sum.maxStreak,
+          avgAnswerSeconds: typeof d.avgAnswerSeconds === 'number' ? d.avgAnswerSeconds : sum.avgAnswerSeconds,
+          durationSeconds: typeof d.durationSeconds === 'number' ? d.durationSeconds : sum.durationSeconds,
           percentage: typeof d.correctCount === 'number' ? Math.round((d.correctCount / total) * 100) : sum.percentage,
         };
       };
@@ -4654,7 +4665,25 @@ export default function StudentPortal({
                       </div>
                     </div>
 
-                    {/* Action Buttons: Print PDF, Retake (Admin Controlled Only), Return */}
+                    {/* Speed & Streak Performance Highlights */}
+                    {(activeDisplayResult.maxStreak !== undefined || (activeDisplayResult.avgAnswerSeconds !== null && activeDisplayResult.avgAnswerSeconds !== undefined)) && (
+                      <div className="flex flex-wrap items-center justify-center gap-2 max-w-xl mx-auto text-xs font-mono">
+                        <span className={`px-3 py-1 rounded-full border font-bold ${
+                          isDark ? 'bg-orange-500/15 border-orange-500/30 text-orange-300' : 'bg-orange-50 border-orange-200 text-orange-700'
+                        }`}>
+                          🔥 Best Streak: {activeDisplayResult.maxStreak || 0}x
+                        </span>
+                        {activeDisplayResult.avgAnswerSeconds !== null && activeDisplayResult.avgAnswerSeconds !== undefined && (
+                          <span className={`px-3 py-1 rounded-full border font-bold ${
+                            isDark ? 'bg-amber-500/15 border-amber-500/30 text-amber-300' : 'bg-amber-50 border-amber-200 text-amber-700'
+                          }`}>
+                            ⚡ Avg Solve Speed: {activeDisplayResult.avgAnswerSeconds}s / Q
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Action Buttons: Print PDF, Mistake X-Ray, Retake, Return */}
                     <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
                       <button
                         type="button"
@@ -4664,6 +4693,22 @@ export default function StudentPortal({
                         <Printer className="w-4 h-4" />
                         <span>Download / Print Result Card (PDF)</span>
                       </button>
+
+                      {activeDisplayResult.quizId && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const qId = activeDisplayResult.quizId;
+                            setMistakeReview({ loading: true, quizId: qId, filter: 'all', res: null });
+                            const rev = await apiGetStudentQuizReview(qId);
+                            setMistakeReview({ loading: false, quizId: qId, filter: 'all', res: rev });
+                          }}
+                          className="w-full sm:w-auto px-5 py-3.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-heading font-black text-xs shadow-lg shadow-amber-500/25 flex items-center justify-center gap-2 cursor-pointer transition-all hover:scale-[1.02]"
+                        >
+                          <Zap className="w-4 h-4" />
+                          <span>Mistake X-Ray (Review)</span>
+                        </button>
+                      )}
 
                       {/* IF ADMIN GRANTED RETAKE ACCESS: SHOW UNLOCKED RETAKE BUTTON */}
                       {retakePermissionInfo?.hasPermission && (
@@ -4771,6 +4816,11 @@ export default function StudentPortal({
                       onStartQuiz={(quizId) => {
                         setQuizError('');
                         openQuizRules(1, quizId);
+                      }}
+                      onReviewQuiz={async (quizId) => {
+                        setMistakeReview({ loading: true, quizId, filter: 'all', res: null });
+                        const rev = await apiGetStudentQuizReview(quizId);
+                        setMistakeReview({ loading: false, quizId, filter: 'all', res: rev });
                       }}
                     />
                   </div>
@@ -5641,6 +5691,185 @@ export default function StudentPortal({
           </div>
         );
       })()}
+
+      {/* POST-QUIZ MISTAKE X-RAY MODAL (UNLOCKED STRICTLY AFTER QUIZ ENDS) */}
+      {mistakeReview && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-sm overflow-y-auto">
+          <div className={`w-full max-w-3xl max-h-[90vh] rounded-3xl border shadow-2xl flex flex-col overflow-hidden my-auto ${
+            isDark ? 'bg-slate-900 border-slate-700 text-slate-100' : 'bg-white border-slate-300 text-slate-900'
+          }`}>
+            <div className={`px-5 py-4 border-b flex items-center justify-between gap-3 ${
+              isDark ? 'border-slate-800 bg-slate-950/70' : 'border-slate-200 bg-slate-50'
+            }`}>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-500 border border-amber-500/30 flex items-center justify-center shrink-0">
+                  <Zap className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-heading font-black truncate">
+                    Mistake X-Ray • {mistakeReview.res?.quizTitle || 'Quiz Review'}
+                  </h3>
+                  <p className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                    Your choices vs correct answers & class difficulty insights
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMistakeReview(null)}
+                className={`p-1.5 rounded-xl cursor-pointer ${
+                  isDark ? 'text-slate-400 hover:text-white hover:bg-slate-800' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-200'
+                }`}
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-4 sm:p-6 overflow-y-auto space-y-4 flex-1">
+              {mistakeReview.loading ? (
+                <div className="py-12 text-center text-xs text-slate-400">
+                  Loading question-by-question breakdown...
+                </div>
+              ) : !mistakeReview.res?.success || !mistakeReview.res?.unlocked ? (
+                <div className={`p-6 rounded-2xl border text-center space-y-2 ${
+                  isDark ? 'bg-amber-500/10 border-amber-500/30 text-amber-300' : 'bg-amber-50 border-amber-200 text-amber-800'
+                }`}>
+                  <Lock className="w-8 h-8 mx-auto text-amber-500" />
+                  <h4 className="font-heading font-black text-sm">Review Locked Until Quiz Ends</h4>
+                  <p className="text-xs leading-relaxed">
+                    {mistakeReview.res?.error || 'To prevent cheating while other classmates are taking this test, answers unlock automatically as soon as the quiz ends.'}
+                  </p>
+                </div>
+              ) : (() => {
+                const allItems = mistakeReview.res.items || [];
+                const wrongOrSkipped = allItems.filter((it) => !it.isCorrect);
+                const visibleItems = mistakeReview.filter === 'mistakes' ? wrongOrSkipped : allItems;
+                const labels = ['A', 'B', 'C', 'D'];
+
+                return (
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 text-xs font-mono font-bold">
+                        <span className="px-2.5 py-1 rounded-lg bg-blue-500/15 text-blue-500">
+                          Score: {mistakeReview.res.score}/{mistakeReview.res.totalQuestions} ({mistakeReview.res.percentage}%)
+                        </span>
+                        <span className="px-2.5 py-1 rounded-lg bg-orange-500/15 text-orange-500">
+                          🔥 {mistakeReview.res.maxStreak || 0}x Streak
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setMistakeReview((p) => ({ ...p, filter: 'all' }))}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
+                            mistakeReview.filter === 'all'
+                              ? 'bg-blue-600 text-white border-blue-500'
+                              : isDark ? 'bg-slate-800 border-slate-700 text-slate-300' : 'bg-slate-100 border-slate-300 text-slate-700'
+                          }`}
+                        >
+                          All ({allItems.length})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMistakeReview((p) => ({ ...p, filter: 'mistakes' }))}
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer ${
+                            mistakeReview.filter === 'mistakes'
+                              ? 'bg-rose-600 text-white border-rose-500'
+                              : isDark ? 'bg-slate-800 border-slate-700 text-slate-300' : 'bg-slate-100 border-slate-300 text-slate-700'
+                          }`}
+                        >
+                          Mistakes Only ({wrongOrSkipped.length})
+                        </button>
+                      </div>
+                    </div>
+
+                    {visibleItems.length === 0 ? (
+                      <div className={`p-8 rounded-2xl border text-center text-xs font-bold ${
+                        isDark ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                      }`}>
+                        🎉 Perfect accuracy — zero mistakes in this quiz!
+                      </div>
+                    ) : (
+                      <div className="space-y-3">
+                        {visibleItems.map((it) => (
+                          <div key={it.questionId || it.index} className={`p-4 rounded-2xl border space-y-2.5 ${
+                            isDark ? 'bg-slate-950/60 border-slate-800' : 'bg-slate-50 border-slate-200'
+                          }`}>
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                              <span className="font-bold text-blue-500">
+                                Q{it.index} • {it.subject} ({it.difficulty})
+                              </span>
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {it.classDifficultyTag && (
+                                  <span className={`px-2 py-0.5 rounded-full font-bold ${
+                                    (it.classAccuracyPct ?? 100) < 35
+                                      ? 'bg-rose-500/15 text-rose-500'
+                                      : (it.classAccuracyPct ?? 100) < 70
+                                        ? 'bg-amber-500/15 text-amber-500'
+                                        : 'bg-emerald-500/15 text-emerald-500'
+                                  }`}>
+                                    {it.classDifficultyTag}
+                                  </span>
+                                )}
+                                <span className={`px-2 py-0.5 rounded-full font-bold ${
+                                  it.isCorrect
+                                    ? 'bg-emerald-500/15 text-emerald-500'
+                                    : it.isSkipped
+                                      ? 'bg-amber-500/15 text-amber-500'
+                                      : 'bg-rose-500/15 text-rose-500'
+                                }`}>
+                                  {it.isCorrect ? '✓ Correct' : it.isSkipped ? 'Skipped' : '✕ Wrong'}
+                                </span>
+                              </div>
+                            </div>
+
+                            <p className="text-xs sm:text-sm font-semibold">{it.question}</p>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                              {(it.options || []).map((opt, oIdx) => {
+                                const isRight = oIdx === it.correctOptionIndex;
+                                const isPicked = !it.isSkipped && oIdx === it.selectedOptionIndex;
+                                let cls = isDark
+                                  ? 'bg-slate-900 border-slate-800 text-slate-300'
+                                  : 'bg-white border-slate-200 text-slate-700';
+                                if (isRight) {
+                                  cls = isDark
+                                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 font-bold'
+                                    : 'bg-emerald-50 border-emerald-300 text-emerald-800 font-bold';
+                                } else if (isPicked && !isRight) {
+                                  cls = isDark
+                                    ? 'bg-rose-500/15 border-rose-500/40 text-rose-300 font-bold'
+                                    : 'bg-rose-50 border-rose-300 text-rose-800 font-bold';
+                                }
+                                return (
+                                  <div key={oIdx} className={`px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 ${cls}`}>
+                                    <span>{labels[oIdx] || oIdx + 1}) {opt}</span>
+                                    {isRight && <span className="text-[10px] font-mono uppercase shrink-0">Correct</span>}
+                                    {isPicked && !isRight && <span className="text-[10px] font-mono uppercase shrink-0">Your Choice</span>}
+                                  </div>
+                                );
+                              })}
+                            </div>
+
+                            {it.explanation && (
+                              <div className={`p-2.5 rounded-xl text-xs border ${
+                                isDark ? 'bg-blue-950/30 border-blue-500/20 text-blue-200' : 'bg-blue-50 border-blue-200 text-blue-800'
+                              }`}>
+                                <strong>Explanation:</strong> {it.explanation}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </>
+                );
+              })()}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* REJECTION POPUP MODAL ON #student */}
       {isPortalStudentRejected && (

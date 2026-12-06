@@ -33,7 +33,7 @@ const STATE_BADGE_DARK = {
 };
 
 // All quizzes the admin created: join live ones, wait for upcoming ones, request retakes for past ones
-export default function StudentQuizList({ onStartQuiz, isDark = false }) {
+export default function StudentQuizList({ onStartQuiz, onReviewQuiz, isDark = false }) {
   const [quizzes, setQuizzes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -302,7 +302,34 @@ export default function StudentQuizList({ onStartQuiz, isDark = false }) {
             <div className={`text-[11px] font-bold ${isDark ? 'text-emerald-400' : 'text-emerald-700'}`}>Retake approved by the admin — you have one more attempt.</div>
           )}
         </div>
-        <div className="shrink-0">{renderAction(q)}</div>
+        <div className="shrink-0 flex flex-wrap items-center gap-2">
+          {q.myStatus === 'ATTEMPTED' && q.state === 'ENDED' && typeof onReviewQuiz === 'function' && (
+            <button
+              type="button"
+              onClick={() => onReviewQuiz(q.id)}
+              className={`w-full sm:w-auto px-3.5 py-2.5 rounded-xl border font-heading font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all ${
+                isDark
+                  ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-300'
+                  : 'bg-amber-50 hover:bg-amber-100 border-amber-300 text-amber-800'
+              }`}
+              title="See your answers vs correct answers & class difficulty tags"
+            >
+              <Zap className="w-3.5 h-3.5" />
+              <span>Mistake X-Ray</span>
+            </button>
+          )}
+          {q.myStatus === 'ATTEMPTED' && q.state === 'LIVE' && (
+            <span className={`px-3 py-2 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1.5 ${
+              isDark
+                ? 'bg-slate-900 border-slate-700 text-slate-400'
+                : 'bg-slate-100 border-slate-300 text-slate-600'
+            }`}>
+              <Lock className="w-3 h-3" />
+              <span>X-Ray Unlocks After Quiz Ends</span>
+            </span>
+          )}
+          {renderAction(q)}
+        </div>
       </div>
 
       {requestingFor === q.id && (

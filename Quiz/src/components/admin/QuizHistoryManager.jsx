@@ -13,11 +13,14 @@ import {
   ChevronRight,
   Trash2,
   BookOpen,
+  BarChart3,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   apiAdminGetQuizHistory,
   apiAdminImportHistoryToBank,
   apiAdminDeleteQuizHistory,
+  apiAdminGetQuizInsights,
 } from '../../utils/api';
 
 function formatDateTime(iso) {
@@ -45,14 +48,29 @@ function slugify(str) {
     .slice(0, 50) || 'quiz';
 }
 
-export default function QuizHistoryManager({ isDark = true, onBankUpdated }) {
+export default function QuizHistoryManager({ isDark = true, onBankUpdated, onOpenPodium }) {
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [statusMsg, setStatusMsg] = useState('');
   const [selectedId, setSelectedId] = useState('');
-  const [detailTab, setDetailTab] = useState('students'); // 'students' | 'questions'
+  const [detailTab, setDetailTab] = useState('students'); // 'students' | 'questions' | 'insights'
   const [importingId, setImportingId] = useState('');
+  const [insights, setInsights] = useState(null);
+  const [insightsLoading, setInsightsLoading] = useState(false);
+
+  useEffect(() => {
+    if (detailTab !== 'insights' || !selectedId) return;
+    let cancelled = false;
+    setInsightsLoading(true);
+    apiAdminGetQuizInsights(selectedId).then((res) => {
+      if (cancelled) return;
+      if (res && res.success) setInsights(res);
+      else setInsights(null);
+      setInsightsLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [detailTab, selectedId]);
 
   const loadHistory = async () => {
     setLoading(true);
@@ -347,19 +365,32 @@ export default function QuizHistoryManager({ isDark = true, onBankUpdated }) {
                     <span>Subject: {selected.subjectFilter || 'All Subjects'}</span>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteRecord(selected)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
-                    isDark
-                      ? 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border-rose-500/30'
-                      : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
-                  }`}
-                  title="Delete history entry"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {typeof onOpenPodium === 'function' && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenPodium(selected.id)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 text-white shadow-sm cursor-pointer"
+                      title="Open Auditorium Winner Podium for this quiz"
+                    >
+                      <Trophy className="w-3.5 h-3.5" />
+                      <span>Winner Podium</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteRecord(selected)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${
+                      isDark
+                        ? 'bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border-rose-500/30'
+                        : 'bg-rose-50 hover:bg-rose-100 text-rose-700 border-rose-200'
+                    }`}
+                    title="Delete history entry"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Delete</span>
+                  </button>
+                </div>
               </div>
 
               {/* 2-Option Switcher */}
@@ -392,6 +423,21 @@ export default function QuizHistoryManager({ isDark = true, onBankUpdated }) {
                 >
                   <BookOpen className="w-4 h-4" />
                   <span>2. Assigned Questions ({(selected.questions || []).length})</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setDetailTab('insights')}
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-heading font-bold border transition-all cursor-pointer ${
+                    detailTab === 'insights'
+                      ? 'bg-amber-600 text-white border-amber-500 shadow-sm'
+                      : isDark
+                        ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                        : 'bg-slate-100 border-slate-300 text-slate-700 hover:bg-slate-200'
+                  }`}
+                >
+                  <BarChart3 className="w-4 h-4" />
+                  <span>3. Weak-Topic Class Heatmap</span>
                 </button>
               </div>
 
@@ -464,13 +510,14 @@ export default function QuizHistoryManager({ isDark = true, onBankUpdated }) {
                             <th className="py-2.5 px-3">Name & Roll No</th>
                             <th className="py-2.5 px-3">Email</th>
                             <th className="py-2.5 px-3">Score</th>
+                            <th className="py-2.5 px-3">Streak & Speed</th>
                             <th className="py-2.5 px-3">Status</th>
                           </tr>
                         </thead>
                         <tbody className={`divide-y ${isDark ? 'divide-slate-800/80' : 'divide-slate-200'}`}>
                           {(selected.students || []).length === 0 ? (
                             <tr>
-                              <td colSpan={5} className={`py-8 text-center ${muted}`}>
+                              <td colSpan={6} className={`py-8 text-center ${muted}`}>
                                 No student attempts were recorded for this quiz.
                               </td>
                             </tr>
@@ -492,6 +539,12 @@ export default function QuizHistoryManager({ isDark = true, onBankUpdated }) {
                                 <td className="py-2.5 px-3 font-mono">{s.email || '—'}</td>
                                 <td className="py-2.5 px-3 font-mono font-bold">
                                   {s.score} / {s.totalQuestions || selected.questionCount || 0} ({s.percentage ?? 0}%)
+                                </td>
+                                <td className="py-2.5 px-3 font-mono whitespace-nowrap">
+                                  <span className="text-orange-500 font-bold">🔥 {s.maxStreak || 0}x</span>
+                                  {s.avgAnswerSeconds !== null && s.avgAnswerSeconds !== undefined && (
+                                    <span className={`ml-1.5 ${muted}`}>⚡ {s.avgAnswerSeconds}s/Q</span>
+                                  )}
                                 </td>
                                 <td className="py-2.5 px-3">
                                   <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
@@ -595,6 +648,88 @@ export default function QuizHistoryManager({ isDark = true, onBankUpdated }) {
                       })
                     )}
                   </div>
+                </div>
+              )}
+              {/* OPTION 3: WEAK-TOPIC CLASS HEATMAP & TOP 3 FAILED QUESTIONS */}
+              {detailTab === 'insights' && (
+                <div className="space-y-5">
+                  {insightsLoading ? (
+                    <div className={`p-8 rounded-xl border text-center text-xs ${subCard} ${muted}`}>
+                      Calculating class heatmap & weak topics...
+                    </div>
+                  ) : !insights || (insights.subjectBreakdown || []).length === 0 ? (
+                    <div className={`p-8 rounded-xl border text-center text-xs ${subCard} ${muted}`}>
+                      Not enough student answers yet to generate a subject heatmap for this quiz.
+                    </div>
+                  ) : (
+                    <>
+                      <div className={`p-4 rounded-xl border space-y-3 ${subCard}`}>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h4 className="text-sm font-heading font-black">Subject-Wise Class Accuracy Heatmap</h4>
+                            <p className={`text-[11px] ${muted}`}>
+                              Sorted from weakest topic to strongest ({insights.totalAttempts} student attempts, {insights.overallAccuracyPercentage}% overall class accuracy)
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="space-y-2.5">
+                          {(insights.subjectBreakdown || []).map((subj) => {
+                            const pct = subj.accuracyPercentage || 0;
+                            const barColor =
+                              pct < 45 ? 'bg-rose-500' : pct < 75 ? 'bg-amber-500' : 'bg-emerald-500';
+                            const textColor =
+                              pct < 45 ? 'text-rose-500' : pct < 75 ? 'text-amber-500' : 'text-emerald-500';
+                            return (
+                              <div key={subj.subject} className="space-y-1">
+                                <div className="flex items-center justify-between text-xs">
+                                  <span className="font-bold">{subj.subject}</span>
+                                  <span className={`font-mono font-black ${textColor}`}>
+                                    {pct}% ({subj.correctCount}/{subj.totalAnswered} correct)
+                                  </span>
+                                </div>
+                                <div className={`w-full h-2.5 rounded-full overflow-hidden ${isDark ? 'bg-slate-800' : 'bg-slate-200'}`}>
+                                  <div
+                                    className={`h-full rounded-full transition-all ${barColor}`}
+                                    style={{ width: `${Math.max(4, pct)}%` }}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="space-y-2.5">
+                        <h4 className="text-sm font-heading font-black flex items-center gap-2">
+                          <AlertTriangle className="w-4 h-4 text-rose-500" />
+                          <span>Top 3 Most Failed Questions (Lecture Focus Alerts)</span>
+                        </h4>
+                        {(insights.topFailedQuestions || []).map((fq, fIdx) => (
+                          <div key={fq.questionId || fIdx} className={`p-4 rounded-xl border space-y-1.5 ${subCard}`}>
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono">
+                              <span className="font-bold text-rose-500">
+                                #{fIdx + 1} Weakest • {fq.subject} ({fq.difficulty})
+                              </span>
+                              <span className={`px-2 py-0.5 rounded-full font-bold ${
+                                fq.accuracyPercentage < 40
+                                  ? 'bg-rose-500/15 text-rose-500'
+                                  : 'bg-amber-500/15 text-amber-500'
+                              }`}>
+                                Only {fq.accuracyPercentage}% got this right ({fq.correctCount}/{fq.attemptsCount})
+                              </span>
+                            </div>
+                            <p className="text-xs sm:text-sm font-semibold">{fq.question}</p>
+                            {fq.correctOptionText && (
+                              <p className="text-xs text-emerald-500 font-bold">
+                                ✓ Correct Answer: {fq.correctOptionText}
+                              </p>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
             </div>

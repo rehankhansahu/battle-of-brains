@@ -1092,6 +1092,90 @@ function resolveAssignedQuestionsForQuiz(db, quiz) {
   return out;
 }
 
+function computeAttemptVerificationCode(studentId, quizId, attemptId) {
+  const payload = `${String(studentId || '').trim().toUpperCase()}|${String(quizId || '').trim()}|${String(attemptId || '').trim()}`;
+  const sig = crypto.createHmac('sha256', `${JWT_SECRET}:cert_verify`).update(payload).digest('hex');
+  return `BOB-${sig.slice(0, 8).toUpperCase()}`;
+}
+
+function computeAttemptMetrics(attempt, quiz = null) {
+  if (!attempt) {
+    return {
+      maxStreak: 0,
+      durationSeconds: null,
+      avgAnswerSeconds: null,
+      integrityScore: 100,
+      fairPlayStatus: 'VERIFIED',
+      fairPlayLabel: '100% Fair-Play Verified',
+      verificationCode: null,
+    };
+  }
+
+  const answers = Array.isArray(attempt.answers) ? attempt.answers : [];
+  let streak = 0;
+  let maxStreak = 0;
+  for (const ans of answers) {
+    if (ans && ans.isCorrect) {
+      streak += 1;
+      if (streak > maxStreak) maxStreak = streak;
+    } else {
+      streak = 0;
+    }
+  }
+
+  const startedMs = attempt.startedAt ? new Date(attempt.startedAt).getTime() : 0;
+  const lastAnswerMs = answers.reduce((latest, ans) => {
+    const t = ans?.submittedAt ? new Date(ans.submittedAt).getTime() : 0;
+    return t > latest ? t : latest;
+  }, 0);
+  const finishedMs = attempt.finishedAt ? new Date(attempt.finishedAt).getTime() : lastAnswerMs;
+  const durationSeconds =
+    startedMs > 0 && finishedMs >= startedMs
+      ? Math.max(0, Math.round((finishedMs - startedMs) / 1000))
+      : null;
+
+  const activeAnswered = answers.filter((a) => a && !a.isSkipped).length || answers.length;
+  let avgAnswerSeconds = null;
+  if (durationSeconds !== null && activeAnswered > 0) {
+    avgAnswerSeconds = Number((durationSeconds / activeAnswered).toFixed(1));
+  } else if (quiz?.timePerQuestionSeconds && activeAnswered > 0) {
+    avgAnswerSeconds = Number(quiz.timePerQuestionSeconds);
+  }
+
+  const rawStatus = String(attempt.status || '').toLowerCase();
+  const lockCount = Number(attempt.lockCount) || 0;
+  let integrityScore = 100;
+  let fairPlayStatus = 'VERIFIED';
+  let fairPlayLabel = '100% Fair-Play Verified';
+
+  if (rawStatus === 'terminated' || rawStatus === 'cancelled' || rawStatus === 'disqualified') {
+    integrityScore = 0;
+    fairPlayStatus = 'FLAGGED';
+    fairPlayLabel = 'Rule Violation Terminated';
+  } else if (lockCount > 0 || attempt.resumedByAdmin) {
+    const countForScore = Math.max(1, lockCount);
+    integrityScore = Math.max(40, 100 - countForScore * 20);
+    fairPlayStatus = 'PROCTORED';
+    fairPlayLabel = `Proctored Recovery (${countForScore} lock${countForScore > 1 ? 's' : ''})`;
+  }
+
+  const verificationCode = computeAttemptVerificationCode(
+    attempt.studentId,
+    attemptQuizId(attempt),
+    attempt.id
+  );
+
+  return {
+    maxStreak,
+    durationSeconds,
+    avgAnswerSeconds,
+    integrityScore,
+    fairPlayStatus,
+    fairPlayLabel,
+    verificationCode,
+  };
+}
+
 function buildQuizHistoryParticipants(db, quiz, fallbackQuestionCount = 0) {
   if (!quiz) return [];
   const attempts = (db.attempts || []).filter((a) => attemptQuizId(a) === quiz.id);
@@ -1138,9 +1222,10 @@ function buildQuizHistoryParticipants(db, quiz, fallbackQuestionCount = 0) {
 
     const startedAt = latest?.startedAt || null;
     const completedAt = resultRec?.completedAt || latest?.finishedAt || null;
+    const metrics = computeAttemptMetrics(latest, quiz);
     const durationSeconds = (startedAt && completedAt)
       ? Math.max(0, Math.round((new Date(completedAt).getTime() - new Date(startedAt).getTime()) / 1000))
-      : null;
+      : metrics.durationSeconds;
 
     const rawStatus = latest?.status || (completedAt ? 'completed' : 'pending');
     const isCompleted = FINISHED_ATTEMPT_STATUSES.includes(rawStatus) || Boolean(completedAt);
@@ -1155,6 +1240,7 @@ function buildQuizHistoryParticipants(db, quiz, fallbackQuestionCount = 0) {
             : String(rawStatus || 'Pending');
 
     rows.push({
+      attemptId: latest?.id || null,
       studentId: sid,
       fullName: p?.fullName || latest?.studentName || resultRec?.studentName || sid,
       email: p?.email || latest?.studentEmail || '—',
@@ -1164,7 +1250,14 @@ function buildQuizHistoryParticipants(db, quiz, fallbackQuestionCount = 0) {
       totalQuestions: totalQ,
       correctCount,
       wrongCount,
+      answeredCount: answers.length,
       percentage,
+      maxStreak: metrics.maxStreak,
+      avgAnswerSeconds: metrics.avgAnswerSeconds,
+      integrityScore: metrics.integrityScore,
+      fairPlayStatus: metrics.fairPlayStatus,
+      fairPlayLabel: metrics.fairPlayLabel,
+      verificationCode: metrics.verificationCode,
       status: statusLabel,
       isCompleted,
       startedAt,
@@ -1178,8 +1271,12 @@ function buildQuizHistoryParticipants(db, quiz, fallbackQuestionCount = 0) {
   rows.sort((a, b) => {
     if (a.isCompleted !== b.isCompleted) return a.isCompleted ? -1 : 1;
     if (b.score !== a.score) return b.score - a.score;
+    if ((b.maxStreak || 0) !== (a.maxStreak || 0)) return (b.maxStreak || 0) - (a.maxStreak || 0);
     if (a.durationSeconds !== null && b.durationSeconds !== null && a.durationSeconds !== b.durationSeconds) {
       return a.durationSeconds - b.durationSeconds;
+    }
+    if (a.avgAnswerSeconds !== null && b.avgAnswerSeconds !== null && a.avgAnswerSeconds !== b.avgAnswerSeconds) {
+      return a.avgAnswerSeconds - b.avgAnswerSeconds;
     }
     if (a.completedAt && b.completedAt) return new Date(a.completedAt) - new Date(b.completedAt);
     return a.studentId.localeCompare(b.studentId);
@@ -1187,6 +1284,8 @@ function buildQuizHistoryParticipants(db, quiz, fallbackQuestionCount = 0) {
 
   const finishedScorers = rows.filter((r) => r.isCompleted && r.score > 0);
   const topScore = finishedScorers.length > 0 ? finishedScorers[0].score : null;
+  const topStreak = finishedScorers.length > 0 ? (finishedScorers[0].maxStreak || 0) : 0;
+  const topDuration = finishedScorers.length > 0 ? finishedScorers[0].durationSeconds : null;
   rows.forEach((r, idx) => {
     r.rank = idx + 1;
     if (topScore !== null && r.isCompleted && r.score === topScore && idx === 0) {
@@ -1195,7 +1294,8 @@ function buildQuizHistoryParticipants(db, quiz, fallbackQuestionCount = 0) {
       topScore !== null &&
       r.isCompleted &&
       r.score === topScore &&
-      rows[0].durationSeconds === r.durationSeconds
+      (r.maxStreak || 0) === topStreak &&
+      r.durationSeconds === topDuration
     ) {
       r.isWinner = true;
     }
@@ -6742,6 +6842,305 @@ app.delete('/api/admin/quizzes/:id', requirePermission('manage_quiz'), async (re
   res.json({ success: true });
 });
 
+// --- Admin: Live Auditorium Podium (Cached 4s per quizId for zero DB/CPU spike during projector refresh)
+const livePodiumCache = new Map();
+
+app.get('/api/admin/live-podium', authenticateJWT, (req, res) => {
+  if (!req.user || req.user.role !== 'admin') {
+    return res.status(403).json({ success: false, error: 'Admin access required.' });
+  }
+  const db = readDB();
+  const requestedQuizId = String(req.query?.quizId || '').trim();
+  const quizzes = (db.quizzes || []).filter((q) => q && isQuizOwnedAndInScope(q, req.user, db));
+  const historyList = (db.quizHistory || []).filter(
+    (h) => h && (isSuperAdmin(req.user) || !h.ownerSubAdminId || h.ownerSubAdminId === req.user.subAdminId)
+  );
+
+  let targetQuiz = null;
+  let sourceType = 'quiz';
+  if (requestedQuizId) {
+    targetQuiz = quizzes.find((q) => q.id === requestedQuizId) || null;
+    if (!targetQuiz) {
+      targetQuiz = historyList.find((h) => h.id === requestedQuizId) || null;
+      if (targetQuiz) sourceType = 'history';
+    }
+  } else {
+    targetQuiz =
+      quizzes.find((q) => getQuizState(q) === 'LIVE') ||
+      [...quizzes].sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))[0] ||
+      historyList[0] ||
+      null;
+    if (targetQuiz && !quizzes.some((q) => q.id === targetQuiz.id)) sourceType = 'history';
+  }
+
+  const availableQuizzes = [];
+  const seenQIds = new Set();
+  for (const q of quizzes) {
+    seenQIds.add(q.id);
+    availableQuizzes.push({
+      id: q.id,
+      title: q.title,
+      state: getQuizState(q),
+      questionCount: Number(q.questionCount) || (q.questionIds || []).length || 0,
+    });
+  }
+  for (const h of historyList) {
+    if (seenQIds.has(h.id)) continue;
+    availableQuizzes.push({
+      id: h.id,
+      title: h.title,
+      state: 'ENDED',
+      questionCount: h.questionCount || (h.questions || []).length || 0,
+    });
+  }
+
+  if (!targetQuiz) {
+    return res.json({
+      success: true,
+      quiz: null,
+      availableQuizzes,
+      leaderboard: [],
+      podium: [],
+      stats: { totalParticipants: 0, completedCount: 0, avgAccuracy: 0, fastestSolver: null, topStreakHolder: null },
+      hardestQuestion: null,
+    });
+  }
+
+  const cacheKey = `${req.user.subAdminId || 'super'}:${targetQuiz.id}`;
+  const cached = livePodiumCache.get(cacheKey);
+  if (cached && Date.now() - cached.ts < 4000) {
+    return res.json(cached.payload);
+  }
+
+  const quizState = sourceType === 'history' ? 'ENDED' : getQuizState(targetQuiz);
+  const qCount = Number(targetQuiz.questionCount) || (targetQuiz.questionIds || []).length || (targetQuiz.questions || []).length || 0;
+  const rawRows = sourceType === 'history' && Array.isArray(targetQuiz.students) && targetQuiz.students.length > 0
+    ? targetQuiz.students
+    : buildQuizHistoryParticipants(db, targetQuiz, qCount);
+
+  const leaderboard = rawRows.map((r) => ({
+    rank: r.rank,
+    studentId: r.studentId,
+    fullName: r.fullName,
+    department: r.department,
+    semester: r.semester,
+    score: r.score,
+    totalQuestions: r.totalQuestions || qCount,
+    correctCount: r.correctCount,
+    wrongCount: r.wrongCount,
+    answeredCount: r.answeredCount ?? (r.correctCount + r.wrongCount),
+    percentage: r.percentage,
+    maxStreak: r.maxStreak || 0,
+    avgAnswerSeconds: r.avgAnswerSeconds ?? null,
+    durationSeconds: r.durationSeconds ?? null,
+    integrityScore: r.integrityScore ?? 100,
+    fairPlayStatus: r.fairPlayStatus || 'VERIFIED',
+    fairPlayLabel: r.fairPlayLabel || '100% Fair-Play Verified',
+    verificationCode: r.verificationCode || computeAttemptVerificationCode(r.studentId, targetQuiz.id, r.attemptId || ''),
+    status: r.status,
+    isCompleted: Boolean(r.isCompleted),
+    isWinner: Boolean(r.isWinner),
+  }));
+
+  const completed = leaderboard.filter((r) => r.isCompleted);
+  const completedWithScore = completed.filter((r) => r.score > 0);
+  const fastestSolver = [...completedWithScore]
+    .filter((r) => r.avgAnswerSeconds !== null)
+    .sort((a, b) => a.avgAnswerSeconds - b.avgAnswerSeconds)[0] || null;
+  const topStreakHolder = [...leaderboard]
+    .filter((r) => (r.maxStreak || 0) > 0)
+    .sort((a, b) => (b.maxStreak || 0) - (a.maxStreak || 0) || b.score - a.score)[0] || null;
+
+  const avgAccuracy = completed.length > 0
+    ? Math.round(completed.reduce((s, r) => s + (r.percentage || 0), 0) / completed.length)
+    : 0;
+
+  // Hardest question telemetry (prompt hidden while quiz is LIVE to preserve exam secrecy)
+  const qStatsMap = new Map();
+  const quizAttempts = (db.attempts || []).filter((a) => attemptQuizId(a) === targetQuiz.id);
+  for (const att of quizAttempts) {
+    for (const ans of att.answers || []) {
+      if (!ans || !ans.questionId) continue;
+      const cur = qStatsMap.get(ans.questionId) || { questionId: ans.questionId, attempts: 0, correct: 0 };
+      cur.attempts += 1;
+      if (ans.isCorrect) cur.correct += 1;
+      qStatsMap.set(ans.questionId, cur);
+    }
+  }
+  let hardestQuestion = null;
+  if (qStatsMap.size > 0) {
+    const sortedQs = [...qStatsMap.values()]
+      .filter((x) => x.attempts > 0)
+      .sort((a, b) => (a.correct / a.attempts) - (b.correct / b.attempts) || b.attempts - a.attempts);
+    if (sortedQs.length > 0) {
+      const topHard = sortedQs[0];
+      const qBankObj = (db.questions || []).find((q) => q.id === topHard.questionId) ||
+        (targetQuiz.questions || []).find((q) => q.id === topHard.questionId);
+      const accuracyPct = Math.round((topHard.correct / topHard.attempts) * 100);
+      hardestQuestion = {
+        questionId: topHard.questionId,
+        accuracyPercentage: accuracyPct,
+        attemptsCount: topHard.attempts,
+        correctCount: topHard.correct,
+        subject: qBankObj?.subjectName || qBankObj?.subject || targetQuiz.subjectFilter || 'Computer Science',
+        prompt: quizState === 'ENDED' ? (qBankObj?.question || qBankObj?.text || 'Question') : 'Hidden while quiz is LIVE (auto-reveals after quiz ends)',
+      };
+    }
+  }
+
+  const payload = {
+    success: true,
+    generatedAt: new Date().toISOString(),
+    quiz: {
+      id: targetQuiz.id,
+      title: targetQuiz.title,
+      state: quizState,
+      questionCount: qCount,
+      subjectFilter: targetQuiz.subjectFilter || 'All Subjects',
+    },
+    availableQuizzes,
+    podium: leaderboard.slice(0, 3),
+    leaderboard,
+    stats: {
+      totalParticipants: leaderboard.length,
+      completedCount: completed.length,
+      avgAccuracy,
+      fastestSolver,
+      topStreakHolder,
+    },
+    hardestQuestion,
+  };
+  livePodiumCache.set(cacheKey, { ts: Date.now(), payload });
+  if (livePodiumCache.size > 20) {
+    const oldestKey = livePodiumCache.keys().next().value;
+    if (oldestKey) livePodiumCache.delete(oldestKey);
+  }
+  res.json(payload);
+});
+
+// --- Admin: On-demand Weak-Topic Class Heatmap & Top 3 Most Failed Questions (Cached 10s)
+const quizInsightsCache = new Map();
+
+function buildQuizClassQuestionStats(db, quizId, targetQuiz = null, historyRec = null) {
+  const questionById = new Map();
+  const addQ = (q) => {
+    if (q && q.id && !questionById.has(q.id)) questionById.set(q.id, q);
+  };
+  (db.questions || []).forEach(addQ);
+  if (targetQuiz) resolveAssignedQuestionsForQuiz(db, targetQuiz).forEach(addQ);
+  if (Array.isArray(targetQuiz?.questions)) targetQuiz.questions.forEach(addQ);
+  if (Array.isArray(historyRec?.questions)) historyRec.questions.forEach(addQ);
+
+  const quizAttempts = (db.attempts || []).filter((a) => attemptQuizId(a) === quizId);
+  const qStats = new Map();
+
+  for (const att of quizAttempts) {
+    for (const ans of att.answers || []) {
+      if (!ans || !ans.questionId) continue;
+      const cur = qStats.get(ans.questionId) || {
+        questionId: ans.questionId,
+        attemptsCount: 0,
+        correctCount: 0,
+        wrongCount: 0,
+        skippedCount: 0,
+      };
+      cur.attemptsCount += 1;
+      if (ans.isCorrect) cur.correctCount += 1;
+      else if (ans.isSkipped || ans.selectedOptionIndex === null || ans.selectedOptionIndex === undefined) cur.skippedCount += 1;
+      else cur.wrongCount += 1;
+      qStats.set(ans.questionId, cur);
+    }
+  }
+
+  return { questionById, qStats, quizAttempts };
+}
+
+app.get('/api/admin/quiz-insights/:quizId', authenticateJWT, (req, res) => {
+  if (!req.user || req.user.role !== 'admin') {
+    return res.status(403).json({ success: false, error: 'Admin access required.' });
+  }
+  const quizId = String(req.params.quizId || '').trim();
+  const db = readDB();
+  const targetQuiz = (db.quizzes || []).find((q) => q && q.id === quizId) || null;
+  const historyRec = (db.quizHistory || []).find((h) => h && h.id === quizId) || null;
+  if (!targetQuiz && !historyRec) {
+    return res.status(404).json({ success: false, error: 'Quiz not found.' });
+  }
+
+  const cacheKey = `${quizId}`;
+  const cached = quizInsightsCache.get(cacheKey);
+  const state = targetQuiz ? getQuizState(targetQuiz) : 'ENDED';
+  if (cached && state === 'ENDED' && Date.now() - cached.ts < 10000) {
+    return res.json(cached.payload);
+  }
+
+  const { questionById, qStats, quizAttempts } = buildQuizClassQuestionStats(db, quizId, targetQuiz, historyRec);
+  const subjectMap = new Map();
+  const questionInsights = [];
+  let totalAnsAll = 0;
+  let totalCorrectAll = 0;
+
+  for (const st of qStats.values()) {
+    const qObj = questionById.get(st.questionId);
+    const subj = (qObj?.subjectName || qObj?.subject || targetQuiz?.subjectFilter || historyRec?.subjectFilter || 'Computer Science').trim();
+    const sCur = subjectMap.get(subj) || { subject: subj, totalAnswered: 0, correctCount: 0, wrongOrSkippedCount: 0 };
+    sCur.totalAnswered += st.attemptsCount;
+    sCur.correctCount += st.correctCount;
+    sCur.wrongOrSkippedCount += st.attemptsCount - st.correctCount;
+    subjectMap.set(subj, sCur);
+
+    totalAnsAll += st.attemptsCount;
+    totalCorrectAll += st.correctCount;
+
+    const opts = Array.isArray(qObj?.options) ? qObj.options : [];
+    const correctIdx = qObj ? getQuestionCorrectIndex(qObj) : 0;
+    const acc = st.attemptsCount > 0 ? Math.round((st.correctCount / st.attemptsCount) * 100) : 0;
+    questionInsights.push({
+      questionId: st.questionId,
+      question: qObj?.question || qObj?.text || 'Question',
+      subject: subj,
+      difficulty: qObj?.difficulty || 'Moderate',
+      correctOptionIndex: correctIdx,
+      correctOptionText: opts[correctIdx] || '',
+      explanation: qObj?.explanation || '',
+      attemptsCount: st.attemptsCount,
+      correctCount: st.correctCount,
+      wrongCount: st.wrongCount + st.skippedCount,
+      accuracyPercentage: acc,
+    });
+  }
+
+  const subjectBreakdown = [...subjectMap.values()]
+    .map((s) => ({
+      ...s,
+      accuracyPercentage: s.totalAnswered > 0 ? Math.round((s.correctCount / s.totalAnswered) * 100) : 0,
+    }))
+    .sort((a, b) => a.accuracyPercentage - b.accuracyPercentage || b.totalAnswered - a.totalAnswered);
+
+  const topFailedQuestions = [...questionInsights]
+    .sort((a, b) => a.accuracyPercentage - b.accuracyPercentage || b.wrongCount - a.wrongCount)
+    .slice(0, 3);
+
+  const payload = {
+    success: true,
+    quizId,
+    quizTitle: targetQuiz?.title || historyRec?.title || 'Quiz',
+    state,
+    totalAttempts: quizAttempts.length,
+    overallAccuracyPercentage: totalAnsAll > 0 ? Math.round((totalCorrectAll / totalAnsAll) * 100) : 0,
+    subjectBreakdown,
+    topFailedQuestions,
+  };
+  if (state === 'ENDED') {
+    quizInsightsCache.set(cacheKey, { ts: Date.now(), payload });
+    if (quizInsightsCache.size > 20) {
+      const oldestKey = quizInsightsCache.keys().next().value;
+      if (oldestKey) quizInsightsCache.delete(oldestKey);
+    }
+  }
+  res.json(payload);
+});
+
 // --- Admin: Quiz History (Completed / Ended Quizzes with Students, Winner, & Assigned Questions)
 app.get('/api/admin/quiz-history', authenticateJWT, async (req, res) => {
   if (!req.user || req.user.role !== 'admin') {
@@ -7993,6 +8392,7 @@ app.post('/api/quiz/finish', requireParticipant, (req, res) => {
     const correctCount = answers.filter((a) => a.isCorrect).length;
     const skippedCount = answers.filter((a) => a.isSkipped).length;
     const incorrectCount = answers.filter((a) => !a.isCorrect && !a.isSkipped).length;
+    const metrics = computeAttemptMetrics(attempt, attemptQuiz);
 
     res.json({
       success: true,
@@ -8004,6 +8404,13 @@ app.post('/api/quiz/finish', requireParticipant, (req, res) => {
       incorrectCount,
       skippedCount,
       totalQuestions,
+      maxStreak: metrics.maxStreak,
+      durationSeconds: metrics.durationSeconds,
+      avgAnswerSeconds: metrics.avgAnswerSeconds,
+      integrityScore: metrics.integrityScore,
+      fairPlayStatus: metrics.fairPlayStatus,
+      fairPlayLabel: metrics.fairPlayLabel,
+      verificationCode: metrics.verificationCode,
     });
   }).catch((err) => {
     console.error('Error finalizing attempt with lock:', err);
@@ -8118,6 +8525,7 @@ app.get('/api/quiz/my-status', requireParticipant, async (req, res) => {
       const qObj = (db.quizzes || []).find((q) => q.id === qId);
       const totalQ = (a.allocatedQuestionIds || a.allocatedQuestions || []).length || qObj?.questionCount || (a.answers || []).length || 0;
       const correctCount = (a.answers || []).filter((ans) => ans && ans.isCorrect).length;
+      const metrics = computeAttemptMetrics(a, qObj);
       return {
         id: a.id,
         quizId: qId,
@@ -8129,8 +8537,109 @@ app.get('/api/quiz/my-status', requireParticipant, async (req, res) => {
         correctCount,
         startedAt: a.startedAt,
         finishedAt: a.finishedAt,
+        maxStreak: metrics.maxStreak,
+        durationSeconds: metrics.durationSeconds,
+        avgAnswerSeconds: metrics.avgAnswerSeconds,
+        integrityScore: metrics.integrityScore,
+        fairPlayStatus: metrics.fairPlayStatus,
+        fairPlayLabel: metrics.fairPlayLabel,
+        verificationCode: metrics.verificationCode,
       };
     }),
+  });
+});
+
+// Student: Post-Quiz Mistake X-Ray Review (Strictly locked until Quiz is ENDED)
+app.get('/api/student/quiz-review/:quizId', requireParticipant, (req, res) => {
+  const cleanQuizId = String(req.params.quizId || '').trim();
+  const cleanSid = String(req.user?.studentId || '').trim().toUpperCase();
+  const db = readDB();
+
+  const targetQuiz = (db.quizzes || []).find((q) => q && q.id === cleanQuizId) || null;
+  const historyRec = (db.quizHistory || []).find((h) => h && h.id === cleanQuizId) || null;
+  const quizState = targetQuiz ? getQuizState(targetQuiz) : (historyRec ? 'ENDED' : 'ENDED');
+
+  if (targetQuiz && quizState !== 'ENDED') {
+    return res.status(403).json({
+      success: false,
+      unlocked: false,
+      quizState,
+      error: 'Mistake X-Ray is locked while this quiz is active. It unlocks automatically as soon as the quiz ends.',
+    });
+  }
+
+  const studentAttempts = (db.attempts || [])
+    .filter((a) => a && attemptQuizId(a) === cleanQuizId && String(a.studentId || '').trim().toUpperCase() === cleanSid && FINISHED_ATTEMPT_STATUSES.includes(a.status))
+    .sort((a, b) => new Date(b.finishedAt || b.startedAt || 0) - new Date(a.finishedAt || a.startedAt || 0));
+
+  const latestAttempt = studentAttempts[0] || null;
+  if (!latestAttempt) {
+    return res.status(404).json({
+      success: false,
+      unlocked: false,
+      error: 'No completed attempt found for this quiz.',
+    });
+  }
+
+  const { questionById, qStats } = buildQuizClassQuestionStats(db, cleanQuizId, targetQuiz, historyRec);
+  const ansByQId = new Map((latestAttempt.answers || []).map((a) => [a.questionId, a]));
+  const questionIds = Array.isArray(latestAttempt.allocatedQuestionIds) && latestAttempt.allocatedQuestionIds.length > 0
+    ? latestAttempt.allocatedQuestionIds
+    : Array.from(ansByQId.keys());
+
+  const items = [];
+  for (let i = 0; i < questionIds.length; i++) {
+    const qId = questionIds[i];
+    const qObj = questionById.get(qId) || (latestAttempt.allocatedQuestions || []).find((q) => q && q.id === qId);
+    if (!qObj) continue;
+    const ans = ansByQId.get(qId) || null;
+    const opts = Array.isArray(qObj.options) ? qObj.options : [];
+    const correctIdx = getQuestionCorrectIndex(qObj);
+    const st = qStats.get(qId);
+    const classAccuracyPct = st && st.attemptsCount > 0 ? Math.round((st.correctCount / st.attemptsCount) * 100) : null;
+    let classDifficultyTag = null;
+    if (classAccuracyPct !== null) {
+      classDifficultyTag =
+        classAccuracyPct < 35
+          ? `Tricky Question (${classAccuracyPct}% class accuracy)`
+          : classAccuracyPct < 70
+            ? `Moderate (${classAccuracyPct}% class accuracy)`
+            : `Well Answered (${classAccuracyPct}% class accuracy)`;
+    }
+
+    const isSkipped = !ans || Boolean(ans.isSkipped) || ans.selectedOptionIndex === null || ans.selectedOptionIndex === undefined;
+    items.push({
+      index: i + 1,
+      questionId: qId,
+      question: qObj.question || qObj.text || 'Question',
+      subject: qObj.subjectName || qObj.subject || targetQuiz?.subjectFilter || 'Computer Science',
+      difficulty: qObj.difficulty || 'Moderate',
+      options: opts,
+      correctOptionIndex: correctIdx,
+      selectedOptionIndex: isSkipped ? null : Number(ans.selectedOptionIndex),
+      isCorrect: Boolean(ans && ans.isCorrect),
+      isSkipped,
+      explanation: qObj.explanation || '',
+      classAccuracyPct,
+      classDifficultyTag,
+    });
+  }
+
+  const metrics = computeAttemptMetrics(latestAttempt, targetQuiz);
+  const totalQ = items.length || questionIds.length || 0;
+  const percentage = totalQ > 0 ? Math.round(((latestAttempt.score || 0) / totalQ) * 100) : 0;
+
+  res.json({
+    success: true,
+    unlocked: true,
+    quizId: cleanQuizId,
+    quizTitle: targetQuiz?.title || historyRec?.title || latestAttempt.quizTitle || 'Quiz Review',
+    score: latestAttempt.score || 0,
+    totalQuestions: totalQ,
+    percentage,
+    maxStreak: metrics.maxStreak,
+    avgAnswerSeconds: metrics.avgAnswerSeconds,
+    items,
   });
 });
 

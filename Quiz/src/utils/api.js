@@ -2220,6 +2220,8 @@ async function studentRequest(path, { method = 'GET', body } = {}) {
 
 // Every quiz with this student's status (upcoming / live / attempted / missed / retake)
 export const apiGetStudentQuizzes = () => studentRequest('/student/quizzes');
+export const apiGetStudentQuizReview = (quizId) =>
+  studentRequest(`/student/quiz-review/${encodeURIComponent(quizId)}`);
 export const apiRequestQuizRetake = (quizId, reason) =>
   studentRequest('/student/retake-requests', { method: 'POST', body: { quizId, reason } });
 
@@ -2230,6 +2232,10 @@ export const apiAdminListQuizzes = () => adminRequest('/admin/quizzes');
 export const apiAdminSetStudentReadOnly = (enabled) =>
   adminRequest('/admin/student-readonly', { method: 'POST', body: { enabled: Boolean(enabled) } });
 export const apiAdminGetQuizHistory = () => adminRequest('/admin/quiz-history');
+export const apiAdminGetLivePodium = (quizId = '') =>
+  adminRequest(`/admin/live-podium${quizId ? `?quizId=${encodeURIComponent(quizId)}` : ''}`);
+export const apiAdminGetQuizInsights = (quizId) =>
+  adminRequest(`/admin/quiz-insights/${encodeURIComponent(quizId)}`);
 export const apiAdminImportHistoryToBank = (id) =>
   adminRequest(`/admin/quiz-history/${encodeURIComponent(id)}/import-to-bank`, { method: 'POST', body: {} });
 export const apiAdminDeleteQuizHistory = (id) =>

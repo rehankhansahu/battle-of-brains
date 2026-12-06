@@ -152,6 +152,7 @@ import QuizHistoryManager from './admin/QuizHistoryManager';
 import RetakePermissionsManager from './admin/RetakePermissionsManager';
 import QuizzesManager from './admin/QuizzesManager';
 import RetakeRequestsPanel from './admin/RetakeRequestsPanel';
+import LivePodiumModal from './admin/LivePodiumModal';
 import winterMountainBg from '../assets/winter-mountain-bg.jpg';
 
 export default function AdminPanel({ 
@@ -174,6 +175,7 @@ export default function AdminPanel({
   const isSuperAdmin = isSuperAdminProfile(adminProfile);
   const can = (permission) => adminCan(permission, adminProfile);
   const [activeTab, setActiveTab] = useState('dashboard'); // 'dashboard', 'general', 'subjects', 'rounds', 'rules', 'participants', 'security'
+  const [livePodiumQuizId, setLivePodiumQuizId] = useState(null);
 
   // Which permission opens each tab (sub-admins). 'super' = super admin only.
   const TAB_PERMISSIONS = {
@@ -3360,6 +3362,16 @@ export default function AdminPanel({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setLivePodiumQuizId('')}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-amber-500 to-orange-600 hover:from-amber-400 hover:to-orange-500 shadow-sm transition-all cursor-pointer"
+                      title="Open clean projector podium with live Speed & Streak standings"
+                    >
+                      <Trophy className="w-3.5 h-3.5" />
+                      <span>Launch Live Podium</span>
+                    </button>
+
                     {can('manage_quiz') && (
                       <button
                         type="button"
@@ -5544,7 +5556,11 @@ export default function AdminPanel({
           )}
 
           {activeTab === 'quizHistory' && (
-            <QuizHistoryManager isDark={isDark} onBankUpdated={reloadQuestionsFromServer} />
+            <QuizHistoryManager
+              isDark={isDark}
+              onBankUpdated={reloadQuestionsFromServer}
+              onOpenPodium={(qId) => setLivePodiumQuizId(qId || '')}
+            />
           )}
 
           {activeTab === 'audit' && (
@@ -6918,6 +6934,13 @@ export default function AdminPanel({
           </div>
         </div>
       )}
+
+      <LivePodiumModal
+        isOpen={livePodiumQuizId !== null}
+        onClose={() => setLivePodiumQuizId(null)}
+        initialQuizId={livePodiumQuizId || ''}
+        isDark={isDark}
+      />
 
     </div>
   );
